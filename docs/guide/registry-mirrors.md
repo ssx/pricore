@@ -62,7 +62,7 @@ php artisan sync:mirror --organization=acme
 php artisan sync:mirror --all
 ```
 
-A sync adds new versions, updates changed ones and removes versions that are gone upstream. If downloading archives fails, for example because the credentials lack download access, the error is shown in the mirror's **Sync History**.
+A sync adds new versions, updates changed ones and removes versions and packages that are gone upstream. Each package is synced in its own queued job, so large registries such as repo.magento.com sync within the queue worker's time limit. If downloading archives fails, for example because the credentials lack download access, the error is shown in the mirror's **Sync History**.
 
 ## Private networks
 

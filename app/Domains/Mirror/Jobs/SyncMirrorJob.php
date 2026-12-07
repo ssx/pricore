@@ -3,18 +3,15 @@
 namespace App\Domains\Mirror\Jobs;
 
 use App\Domains\Mirror\Actions\CreateMirrorSyncLogAction;
-use App\Domains\Mirror\Actions\RemoveStaleMirrorVersionsAction;
+use App\Domains\Mirror\Actions\RemoveVanishedMirrorPackagesAction;
 use App\Domains\Mirror\Events\MirrorSyncStatusUpdated;
 use App\Domains\Mirror\Exceptions\MirrorSyncException;
 use App\Domains\Mirror\Services\RegistryClient\RegistryClientFactory;
 use App\Domains\Repository\Contracts\Data\ComposerMetadataData;
-use App\Domains\Repository\Contracts\Data\DistArchiveData;
 use App\Domains\Repository\Contracts\Enums\RepositorySyncStatus;
 use App\Domains\Repository\Contracts\Enums\SyncStatus;
 use App\Models\Mirror;
 use App\Models\MirrorSyncLog;
-use App\Models\Package;
-use App\Models\PackageVersion;
 use Illuminate\Bus\Batch;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -44,7 +41,7 @@ class SyncMirrorJob implements ShouldBeUnique, ShouldQueue
 
     public function handle(
         CreateMirrorSyncLogAction $createMirrorSyncLogAction,
-        RemoveStaleMirrorVersionsAction $removeStaleMirrorVersionsAction,
+        RemoveVanishedMirrorPackagesAction $removeVanishedMirrorPackagesAction,
     ): void {
         $syncLog = $createMirrorSyncLogAction->handle($this->mirror);
 
@@ -60,12 +57,10 @@ class SyncMirrorJob implements ShouldBeUnique, ShouldQueue
             // delete a release an on-demand refresh writes during this sync.
             $listedAt = now();
 
-            $registryClient = RegistryClientFactory::make($this->mirror);
-
             // An on-demand mirror keeps the packages Composer asked for up to date.
             $availablePackages = $this->mirror->isOnDemand()
                 ? $this->mirror->packages()->orderBy('name')->pluck('name')->all()
-                : $registryClient->getAvailablePackages();
+                : RegistryClientFactory::make($this->mirror)->getAvailablePackages();
 
             if (empty($availablePackages)) {
                 $this->completeSyncLogEmpty($syncLog);
@@ -73,106 +68,42 @@ class SyncMirrorJob implements ShouldBeUnique, ShouldQueue
                 return;
             }
 
-            // Collect all versions per package for stale removal and job dispatch.
-            // A package whose metadata fails to load is left out, so its existing
-            // versions are kept and the other packages still sync.
-            $allPackageVersions = [];
-            $failedPackageExceptions = [];
-            foreach ($availablePackages as $packageName) {
-                // Names and versions become directories on the dist disk, and the
-                // registry is free to advertise anything.
-                if (! ComposerMetadataData::isPathSafeName($packageName)) {
-                    Log::warning('Skipping mirrored package with an unsafe name', [
-                        'mirror' => $this->mirror->name,
-                        'package' => $packageName,
-                    ]);
-
-                    continue;
+            // Names become directories on the dist disk, and the registry is
+            // free to advertise anything.
+            $packageNames = array_values(array_filter($availablePackages, function (string $packageName): bool {
+                if (ComposerMetadataData::isPathSafeName($packageName)) {
+                    return true;
                 }
 
-                try {
-                    $allPackageVersions[$packageName] = array_filter(
-                        $registryClient->getPackageVersions($packageName),
-                        fn (int|string $version): bool => DistArchiveData::isPathSafeVersion((string) $version),
-                        ARRAY_FILTER_USE_KEY,
-                    );
-                } catch (MirrorSyncException $e) {
-                    $failedPackageExceptions[$packageName] = $e;
-
-                    Log::warning('Mirror package metadata failed to load', [
-                        'mirror' => $this->mirror->name,
-                        'package' => $packageName,
-                        'error' => $e->getMessage(),
-                    ]);
-                }
-            }
-
-            if (empty($allPackageVersions) && ! empty($failedPackageExceptions)) {
-                $syncLog->update([
-                    'details' => [
-                        'packages_found' => count($availablePackages),
-                        'packages_failed' => array_keys($failedPackageExceptions),
-                    ],
+                Log::warning('Skipping mirrored package with an unsafe name', [
+                    'mirror' => $this->mirror->name,
+                    'package' => $packageName,
                 ]);
 
-                throw reset($failedPackageExceptions);
-            }
+                return false;
+            }));
 
-            $staleVersionsRemoved = $removeStaleMirrorVersionsAction->handle($this->mirror, $allPackageVersions, $listedAt);
-
-            $totalVersions = array_sum(array_map('count', $allPackageVersions));
+            $versionsRemoved = $removeVanishedMirrorPackagesAction->handle($this->mirror, $availablePackages, $listedAt);
 
             $syncLog->update([
-                'versions_removed' => $staleVersionsRemoved,
+                'versions_removed' => $versionsRemoved,
                 'details' => [
                     'packages_found' => count($availablePackages),
-                    'packages_failed' => array_keys($failedPackageExceptions),
-                    'versions_found' => $totalVersions,
-                    'stale_versions_removed' => $staleVersionsRemoved,
                 ],
             ]);
 
-            // Filter to only new/changed versions or versions missing dist archives
-            $mirrorDist = $this->mirror->downloadsDistsDuringSync();
-            $jobs = [];
-            $skippedCount = 0;
-
-            foreach ($allPackageVersions as $packageName => $versions) {
-                $existingVersions = $this->getExistingVersions($packageName, $mirrorDist);
-
-                foreach ($versions as $version => $composerJson) {
-                    $version = (string) $version;
-                    $reference = $this->extractReference($composerJson);
-                    $existing = $existingVersions[$version] ?? null;
-
-                    if ($existing && $existing['reference'] === $reference && (! $mirrorDist || $existing['has_dist'])) {
-                        $skippedCount++;
-
-                        continue;
-                    }
-
-                    $jobs[] = new SyncMirrorVersionJob(
-                        $this->mirror,
-                        $packageName,
-                        $version,
-                    );
-                }
-            }
-
-            if ($skippedCount > 0) {
-                $syncLog->update([
-                    'versions_skipped' => $skippedCount,
-                    'details' => array_merge($syncLog->details ?? [], [
-                        'versions_skipped_unchanged' => $skippedCount,
-                    ]),
-                ]);
-            }
-
-            if (empty($jobs)) {
+            if (empty($packageNames)) {
                 $this->completeSyncLogEmpty($syncLog);
 
                 return;
             }
+
+            // Reading every package's metadata takes longer than a worker may
+            // run one job on large registries, so each package gets its own job.
+            $jobs = array_map(
+                fn (string $packageName) => new SyncMirrorPackageJob($this->mirror, $packageName, $listedAt),
+                $packageNames,
+            );
 
             $syncLogUuid = $syncLog->uuid;
             $mirrorUuid = $this->mirror->uuid;
@@ -200,6 +131,24 @@ class SyncMirrorJob implements ShouldBeUnique, ShouldQueue
             $this->handleSyncFailure($syncLog, $e);
 
             throw $e;
+        }
+    }
+
+    /**
+     * A worker that kills this job for running too long skips the catch in
+     * handle(), so the sync log it started would stay pending.
+     */
+    public function failed(?Throwable $exception): void
+    {
+        $syncLog = MirrorSyncLog::query()
+            ->where('mirror_uuid', $this->mirror->uuid)
+            ->where('status', SyncStatus::Pending)
+            ->whereNull('batch_id')
+            ->latest('started_at')
+            ->first();
+
+        if ($syncLog) {
+            $this->handleSyncFailure($syncLog, $exception ?? new MirrorSyncException('The mirror sync job failed'));
         }
     }
 
@@ -253,50 +202,5 @@ class SyncMirrorJob implements ShouldBeUnique, ShouldQueue
             'error' => $e->getMessage(),
             'trace' => $e->getTraceAsString(),
         ]);
-    }
-
-    /**
-     * Get existing version references for a package to filter unchanged versions.
-     *
-     * @return array<string, array{reference: string|null, has_dist: bool}>
-     */
-    protected function getExistingVersions(string $packageName, bool $checkDist): array
-    {
-        $package = Package::query()
-            ->where('organization_uuid', $this->mirror->organization_uuid)
-            ->where('name', $packageName)
-            ->first();
-
-        if (! $package) {
-            return [];
-        }
-
-        return PackageVersion::query()
-            ->where('package_uuid', $package->uuid)
-            ->get(['version', 'source_reference', 'dist_path'])
-            ->keyBy('version')
-            ->map(fn (PackageVersion $v) => [
-                'reference' => $v->source_reference,
-                'has_dist' => $v->dist_path !== null,
-            ])
-            ->all();
-    }
-
-    /**
-     * Extract a reference from upstream composer.json metadata.
-     *
-     * @param  array<string, mixed>  $composerJson
-     */
-    protected function extractReference(array $composerJson): string
-    {
-        if (isset($composerJson['dist']['reference'])) {
-            return (string) $composerJson['dist']['reference'];
-        }
-
-        if (isset($composerJson['source']['reference'])) {
-            return (string) $composerJson['source']['reference'];
-        }
-
-        return hash('sha256', (string) json_encode($composerJson));
     }
 }

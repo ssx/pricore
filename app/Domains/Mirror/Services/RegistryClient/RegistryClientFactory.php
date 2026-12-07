@@ -104,11 +104,23 @@ class RegistryClientFactory
 
         if (is_string($providersUrl) && $providersUrl !== ''
             && (! empty($rootMetadata['provider-includes']) || ! empty($rootMetadata['providers']))) {
+            // A sync builds a client in every package and version job, and the
+            // includes of large registries take seconds to fetch. Their entries
+            // carry sha256 hashes, so the map is reused until upstream changes.
+            $providersKey = hash('sha256', (string) json_encode([
+                $rootMetadata['providers'] ?? [],
+                $rootMetadata['provider-includes'] ?? [],
+            ]));
+
             return new ProviderRegistryClient(
                 httpClient: $httpClient,
                 baseUrl: $mirror->url,
                 providersUrlTemplate: $providersUrl,
-                providers: ProviderRegistryClient::resolveProviders($httpClient, $rootMetadata, $mirror->url),
+                providers: Cache::remember(
+                    "mirror-providers:{$mirror->uuid}:{$providersKey}",
+                    now()->addHour(),
+                    fn (): array => ProviderRegistryClient::resolveProviders($httpClient, $rootMetadata, $mirror->url),
+                ),
             );
         }
 

@@ -1,8 +1,10 @@
 <?php
 
+use App\Domains\Mirror\Actions\CreateMirrorSyncLogAction;
+use App\Domains\Mirror\Actions\RemoveVanishedMirrorPackagesAction;
 use App\Domains\Mirror\Exceptions\MirrorSyncException;
 use App\Domains\Mirror\Jobs\SyncMirrorJob;
-use App\Domains\Mirror\Jobs\SyncMirrorVersionJob;
+use App\Domains\Mirror\Jobs\SyncMirrorPackageJob;
 use App\Domains\Repository\Contracts\Enums\RepositorySyncStatus;
 use App\Domains\Repository\Contracts\Enums\SyncStatus;
 use App\Models\Mirror;
@@ -12,6 +14,7 @@ use App\Models\Package;
 use App\Models\PackageVersion;
 use Composer\MetadataMinifier\MetadataMinifier;
 use Illuminate\Bus\PendingBatch;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 
@@ -21,6 +24,7 @@ beforeEach(function () {
         'organization_uuid' => $this->organization->uuid,
         'url' => 'https://satis.example.com',
         'sync_status' => RepositorySyncStatus::Pending,
+        'mirror_dist' => false,
     ]);
 });
 
@@ -47,9 +51,7 @@ it('completes with success status when registry has no packages', function () {
     expect($syncLog->completed_at)->not->toBeNull();
 });
 
-it('dispatches version jobs for available packages', function () {
-    Bus::fake(SyncMirrorVersionJob::class);
-
+it('syncs the versions of available packages', function () {
     Http::fake([
         'satis.example.com/packages.json' => Http::response([
             'packages' => [
@@ -63,9 +65,39 @@ it('dispatches version jobs for available packages', function () {
 
     SyncMirrorJob::dispatchSync($this->mirror);
 
+    $package = Package::query()->where('name', 'vendor/pkg')->sole();
+    expect($package->versions()->orderBy('version')->pluck('version')->all())->toBe(['1.0.0', '2.0.0']);
+
     $syncLog = MirrorSyncLog::where('mirror_uuid', $this->mirror->uuid)->latest()->first();
-    expect($syncLog->details['packages_found'])->toBe(1);
-    expect($syncLog->details['versions_found'])->toBe(2);
+    expect($syncLog->status)->toBe(SyncStatus::Success)
+        ->and($syncLog->versions_added)->toBe(2)
+        ->and($syncLog->details['packages_found'])->toBe(1)
+        ->and($syncLog->details['versions_found'])->toBe(2);
+
+    expect($this->mirror->refresh()->sync_status)->toBe(RepositorySyncStatus::Ok);
+});
+
+it('dispatches one batched job per package', function () {
+    Bus::fake(SyncMirrorPackageJob::class);
+
+    Http::fake([
+        'satis.example.com/packages.json' => Http::response([
+            'packages' => [
+                'vendor/pkg' => ['1.0.0' => ['name' => 'vendor/pkg', 'version' => '1.0.0']],
+                'vendor/other' => ['1.0.0' => ['name' => 'vendor/other', 'version' => '1.0.0']],
+            ],
+        ]),
+    ]);
+
+    SyncMirrorJob::dispatchSync($this->mirror);
+
+    Bus::assertBatched(fn (PendingBatch $pendingBatch) => $pendingBatch->jobs
+        ->map(fn (SyncMirrorPackageJob $syncMirrorPackageJob) => $syncMirrorPackageJob->packageName)
+        ->all() === ['vendor/pkg', 'vendor/other']);
+
+    $syncLog = MirrorSyncLog::where('mirror_uuid', $this->mirror->uuid)->latest()->first();
+    expect($syncLog->status)->toBe(SyncStatus::Pending)
+        ->and($syncLog->batch_id)->not->toBeNull();
 });
 
 it('skips unchanged versions and only dispatches jobs for new ones', function () {
@@ -94,13 +126,13 @@ it('skips unchanged versions and only dispatches jobs for new ones', function ()
         ]),
     ]);
 
-    Bus::fake(SyncMirrorVersionJob::class);
-
     SyncMirrorJob::dispatchSync($this->mirror);
 
     $syncLog = MirrorSyncLog::where('mirror_uuid', $this->mirror->uuid)->latest()->first();
-    expect($syncLog->versions_skipped)->toBe(1);
-    expect($syncLog->details['versions_skipped_unchanged'])->toBe(1);
+    expect($syncLog->versions_skipped)->toBe(1)
+        ->and($syncLog->versions_added)->toBe(1)
+        ->and($syncLog->details['versions_skipped_unchanged'])->toBe(1)
+        ->and($syncLog->details['total_jobs'])->toBe(2);
 });
 
 it('marks mirror as failed when registry is unreachable', function () {
@@ -179,8 +211,6 @@ it('removes stale versions during sync', function () {
         'source_reference' => 'keep',
     ]);
 
-    Bus::fake(SyncMirrorVersionJob::class);
-
     Http::fake([
         'satis.example.com/packages.json' => Http::response([
             'packages' => [
@@ -238,8 +268,6 @@ it('completes with empty sync when all versions are unchanged', function () {
 });
 
 it('supports the Composer v2 metadata format', function () {
-    Bus::fake(SyncMirrorVersionJob::class);
-
     Http::fake([
         'satis.example.com/packages.json' => Http::response([
             'metadata-url' => '/p2/%package%.json',
@@ -265,8 +293,6 @@ it('supports the Composer v2 metadata format', function () {
 });
 
 it('supports includes format in packages.json', function () {
-    Bus::fake(SyncMirrorVersionJob::class);
-
     Http::fake([
         'satis.example.com/packages.json' => Http::response([
             'includes' => [
@@ -290,8 +316,6 @@ it('supports includes format in packages.json', function () {
 });
 
 it('supports the provider format in packages.json', function () {
-    Bus::fake(SyncMirrorVersionJob::class);
-
     $includeHash = str_repeat('a', 64);
     $packageHash = str_repeat('b', 64);
 
@@ -347,8 +371,6 @@ it('keeps versions of a package whose metadata fails to load and syncs the other
         'source_reference' => 'old',
     ]);
 
-    Bus::fake(SyncMirrorVersionJob::class);
-
     Http::fake([
         'satis.example.com/packages.json' => Http::response([
             'metadata-url' => '/p2/%package%.json',
@@ -382,12 +404,12 @@ it('keeps versions of a package whose metadata fails to load and syncs the other
     $this->assertDatabaseHas('package_versions', ['uuid' => $failingPackageVersion->uuid]);
     $this->assertDatabaseMissing('package_versions', ['uuid' => $staleVersion->uuid]);
 
-    Bus::assertBatched(fn (PendingBatch $pendingBatch) => $pendingBatch->jobs
-        ->map(fn (SyncMirrorVersionJob $syncMirrorVersionJob) => $syncMirrorVersionJob->packageName)
-        ->all() === ['vendor/other']);
+    expect($otherPackage->versions()->pluck('version')->all())->toBe(['1.0.0'])
+        ->and($failingPackage->versions()->pluck('version')->all())->toBe(['1.0.0']);
 
     $syncLog = MirrorSyncLog::where('mirror_uuid', $this->mirror->uuid)->latest()->first();
-    expect($syncLog->versions_removed)->toBe(1)
+    expect($syncLog->status)->toBe(SyncStatus::Success)
+        ->and($syncLog->versions_removed)->toBe(1)
         ->and($syncLog->details['packages_found'])->toBe(2)
         ->and($syncLog->details['packages_failed'])->toBe(['vendor/pkg']);
 });
@@ -405,8 +427,6 @@ it('marks the sync as failed when every package fails to load', function () {
         'source_reference' => 'abc',
     ]);
 
-    Bus::fake(SyncMirrorVersionJob::class);
-
     Http::fake([
         'satis.example.com/packages.json' => Http::response([
             'metadata-url' => '/p2/%package%.json',
@@ -415,14 +435,9 @@ it('marks the sync as failed when every package fails to load', function () {
         'satis.example.com/p2/*' => Http::response('Unauthorized', 401),
     ]);
 
-    try {
-        SyncMirrorJob::dispatchSync($this->mirror);
-    } catch (MirrorSyncException) {
-        // Expected
-    }
+    SyncMirrorJob::dispatchSync($this->mirror);
 
-    $this->assertDatabaseHas('package_versions', ['uuid' => $packageVersion->uuid]);
-    Bus::assertNothingBatched();
+    expect(PackageVersion::query()->pluck('uuid')->all())->toBe([$packageVersion->uuid]);
 
     $this->mirror->refresh();
     expect($this->mirror->sync_status)->toBe(RepositorySyncStatus::Failed);
@@ -435,8 +450,6 @@ it('marks the sync as failed when every package fails to load', function () {
 });
 
 it('skips package names and versions that would escape the package directory on the dist disk', function () {
-    Bus::fake(SyncMirrorVersionJob::class);
-
     Http::fake([
         'satis.example.com/packages.json' => Http::response([
             'packages' => [
@@ -453,7 +466,96 @@ it('skips package names and versions that would escape the package directory on 
 
     SyncMirrorJob::dispatchSync($this->mirror);
 
-    Bus::assertBatched(fn (PendingBatch $pendingBatch) => $pendingBatch->jobs->count() === 1
-        && $pendingBatch->jobs->first()->packageName === 'vendor/pkg'
-        && $pendingBatch->jobs->first()->version === '1.0.0');
+    expect(Package::query()->pluck('name')->all())->toBe(['vendor/pkg'])
+        ->and(PackageVersion::query()->pluck('version')->all())->toBe(['1.0.0']);
+});
+
+it('removes packages that are no longer listed upstream', function () {
+    $vanishedPackage = Package::factory()->withoutRepository()->create([
+        'organization_uuid' => $this->organization->uuid,
+        'mirror_uuid' => $this->mirror->uuid,
+        'name' => 'vendor/gone',
+    ]);
+
+    PackageVersion::factory()->count(2)->sequence(['version' => '1.0.0'], ['version' => '2.0.0'])->create([
+        'package_uuid' => $vanishedPackage->uuid,
+    ]);
+
+    Http::fake([
+        'satis.example.com/packages.json' => Http::response([
+            'packages' => [
+                'vendor/pkg' => ['1.0.0' => ['name' => 'vendor/pkg', 'version' => '1.0.0', 'dist' => ['reference' => 'abc']]],
+            ],
+        ]),
+    ]);
+
+    // Versions written in the same second as the sync starts are kept.
+    $this->travel(1)->second();
+
+    SyncMirrorJob::dispatchSync($this->mirror);
+
+    $this->assertModelMissing($vanishedPackage);
+
+    $syncLog = MirrorSyncLog::where('mirror_uuid', $this->mirror->uuid)->latest()->first();
+    expect($syncLog->versions_removed)->toBe(2)
+        ->and($syncLog->details['stale_versions_removed'])->toBe(2);
+});
+
+it('keeps a vanished package that gained a version after upstream was listed', function () {
+    $package = Package::factory()->withoutRepository()->create([
+        'organization_uuid' => $this->organization->uuid,
+        'mirror_uuid' => $this->mirror->uuid,
+        'name' => 'vendor/gone',
+    ]);
+
+    $version = PackageVersion::factory()->create(['package_uuid' => $package->uuid, 'version' => '1.0.0']);
+
+    $removed = app(RemoveVanishedMirrorPackagesAction::class)->handle($this->mirror, ['vendor/pkg'], now()->subMinute());
+
+    expect($removed)->toBe(0);
+    $this->assertModelExists($package);
+    $this->assertModelExists($version);
+});
+
+it('fetches provider includes once for all package jobs of a sync', function () {
+    $includeHash = str_repeat('a', 64);
+
+    Http::fake([
+        'satis.example.com/packages.json' => Http::response([
+            'packages' => [],
+            'providers-url' => '/p/%package%$%hash%.json',
+            'provider-includes' => [
+                'p/provider-ce$%hash%.json' => ['sha256' => $includeHash],
+            ],
+        ]),
+        "satis.example.com/p/provider-ce\${$includeHash}.json" => Http::response([
+            'providers' => [
+                'vendor/pkg' => ['sha256' => str_repeat('b', 64)],
+                'vendor/other' => ['sha256' => str_repeat('c', 64)],
+            ],
+        ]),
+        'satis.example.com/p/vendor/pkg$*' => Http::response([
+            'packages' => ['vendor/pkg' => ['1.0.0' => ['name' => 'vendor/pkg', 'version' => '1.0.0', 'dist' => ['reference' => 'abc']]]],
+        ]),
+        'satis.example.com/p/vendor/other$*' => Http::response([
+            'packages' => ['vendor/other' => ['1.0.0' => ['name' => 'vendor/other', 'version' => '1.0.0', 'dist' => ['reference' => 'def']]]],
+        ]),
+    ]);
+
+    SyncMirrorJob::dispatchSync($this->mirror);
+
+    expect(PackageVersion::query()->count())->toBe(2);
+
+    expect(Http::recorded(fn (Request $request) => str_contains($request->url(), 'provider-ce'))->count())->toBe(1);
+});
+
+it('fails a sync log left pending when the worker kills the job', function () {
+    $syncLog = app(CreateMirrorSyncLogAction::class)->handle($this->mirror);
+
+    (new SyncMirrorJob($this->mirror))->failed(new RuntimeException('App\\Domains\\Mirror\\Jobs\\SyncMirrorJob has timed out.'));
+
+    expect($syncLog->refresh()->status)->toBe(SyncStatus::Failed)
+        ->and($syncLog->completed_at)->not->toBeNull()
+        ->and($syncLog->error_message)->toContain('has timed out')
+        ->and($this->mirror->refresh()->sync_status)->toBe(RepositorySyncStatus::Failed);
 });

@@ -34,7 +34,7 @@ class CompleteMirrorSyncBatchJob implements ShouldQueue
         $batch = $this->getBatch();
 
         $this->completeSyncLog($syncLog, $batch);
-        $this->updateMirrorStatus($mirror, $batch);
+        $this->updateMirrorStatus($mirror, $syncLog, $batch);
         $this->recordActivity($mirror, $syncLog, $recordActivityTask);
         $this->scanForVulnerabilities($mirror, $syncLog);
     }
@@ -54,6 +54,12 @@ class CompleteMirrorSyncBatchJob implements ShouldQueue
         $distFailed = 0;
         $distError = null;
 
+        $versionsFound = 0;
+        $versionsRemoved = 0;
+        $skippedUnchanged = 0;
+        $packagesFailed = [];
+        $packageError = null;
+
         if ($batch) {
             $added = (int) Cache::pull("sync-batch:{$batch->id}:added", 0);
             $updated = (int) Cache::pull("sync-batch:{$batch->id}:updated", 0);
@@ -61,18 +67,32 @@ class CompleteMirrorSyncBatchJob implements ShouldQueue
             $failed = (int) Cache::pull("sync-batch:{$batch->id}:failed", 0);
             $distFailed = (int) Cache::pull("sync-batch:{$batch->id}:dist_failed", 0);
             $distError = Cache::pull("sync-batch:{$batch->id}:dist_error");
+            $versionsFound = (int) Cache::pull("sync-batch:{$batch->id}:versions_found", 0);
+            $versionsRemoved = (int) Cache::pull("sync-batch:{$batch->id}:versions_removed", 0);
+            $skippedUnchanged = (int) Cache::pull("sync-batch:{$batch->id}:versions_skipped_unchanged", 0);
+            $packagesFailed = Cache::pull("sync-batch:{$batch->id}:packages_failed", []);
+            $packageError = Cache::pull("sync-batch:{$batch->id}:package_error");
         }
+
+        // Versions of packages that vanished upstream were removed before the batch.
+        $versionsRemoved += $syncLog->versions_removed;
+        $skipped += $skippedUnchanged;
+
+        $packagesFound = (int) ($syncLog->details['packages_found'] ?? 0);
+        $allPackagesFailed = $packagesFound > 0 && count($packagesFailed) >= $packagesFound;
 
         $failedJobs = $batch ? $batch->failedJobs : 0;
         $totalJobs = $batch ? $batch->totalJobs : 0;
 
-        $status = $failedJobs > 0 && $added === 0 && $updated === 0
+        $status = $allPackagesFailed || ($failedJobs > 0 && $added === 0 && $updated === 0)
             ? SyncStatus::Failed
             : SyncStatus::Success;
 
-        $errorMessage = $distError && $distFailed > 0
-            ? $distError
-            : $syncLog->error_message;
+        $errorMessage = match (true) {
+            $distError && $distFailed > 0 => $distError,
+            $allPackagesFailed => $packageError,
+            default => $syncLog->error_message,
+        };
 
         $syncLog->update([
             'status' => $status,
@@ -81,8 +101,13 @@ class CompleteMirrorSyncBatchJob implements ShouldQueue
             'versions_updated' => $updated,
             'versions_skipped' => $skipped,
             'versions_failed' => $failed,
+            'versions_removed' => $versionsRemoved,
             'error_message' => $errorMessage,
             'details' => array_merge($syncLog->details ?? [], [
+                'packages_failed' => $packagesFailed,
+                'versions_found' => $versionsFound,
+                'stale_versions_removed' => $versionsRemoved,
+                'versions_skipped_unchanged' => $skippedUnchanged,
                 'failed_jobs' => $failedJobs,
                 'total_jobs' => $totalJobs,
                 'dist_failed' => $distFailed,
@@ -98,11 +123,11 @@ class CompleteMirrorSyncBatchJob implements ShouldQueue
         ]);
     }
 
-    protected function updateMirrorStatus(Mirror $mirror, ?Batch $batch): void
+    protected function updateMirrorStatus(Mirror $mirror, MirrorSyncLog $syncLog, ?Batch $batch): void
     {
         $failedJobs = $batch->failedJobs ?? 0;
 
-        $status = $failedJobs > 0
+        $status = $failedJobs > 0 || $syncLog->status->isFailed()
             ? RepositorySyncStatus::Failed
             : RepositorySyncStatus::Ok;
 
