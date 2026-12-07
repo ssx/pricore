@@ -289,6 +289,39 @@ it('supports includes format in packages.json', function () {
     expect($syncLog->details['versions_found'])->toBe(1);
 });
 
+it('supports the provider format in packages.json', function () {
+    Bus::fake(SyncMirrorVersionJob::class);
+
+    $includeHash = str_repeat('a', 64);
+    $packageHash = str_repeat('b', 64);
+
+    Http::fake([
+        'satis.example.com/packages.json' => Http::response([
+            'packages' => [],
+            'providers-url' => '/p/%package%$%hash%.json',
+            'provider-includes' => [
+                'p/provider-ce$%hash%.json' => ['sha256' => $includeHash],
+            ],
+        ]),
+        "satis.example.com/p/provider-ce\${$includeHash}.json" => Http::response([
+            'providers' => ['vendor/pkg' => ['sha256' => $packageHash]],
+        ]),
+        "satis.example.com/p/vendor/pkg\${$packageHash}.json" => Http::response([
+            'packages' => [
+                'vendor/pkg' => [
+                    '1.0.0' => ['name' => 'vendor/pkg', 'version' => '1.0.0', 'dist' => ['reference' => 'abc']],
+                ],
+            ],
+        ]),
+    ]);
+
+    SyncMirrorJob::dispatchSync($this->mirror);
+
+    $syncLog = MirrorSyncLog::where('mirror_uuid', $this->mirror->uuid)->latest()->first();
+    expect($syncLog->details['packages_found'])->toBe(1);
+    expect($syncLog->details['versions_found'])->toBe(1);
+});
+
 it('keeps versions of a package whose metadata fails to load and syncs the others', function () {
     $failingPackage = Package::factory()->withoutRepository()->create([
         'organization_uuid' => $this->organization->uuid,

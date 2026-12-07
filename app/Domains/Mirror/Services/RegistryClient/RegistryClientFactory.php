@@ -97,6 +97,21 @@ class RegistryClientFactory
             );
         }
 
+        // Provider format: a providers-url template points to per-package
+        // files listed under "providers" or in "provider-includes" files.
+        // Checked before inline packages, which such roots leave empty.
+        $providersUrl = $rootMetadata['providers-url'] ?? null;
+
+        if (is_string($providersUrl) && $providersUrl !== ''
+            && (! empty($rootMetadata['provider-includes']) || ! empty($rootMetadata['providers']))) {
+            return new ProviderRegistryClient(
+                httpClient: $httpClient,
+                baseUrl: $mirror->url,
+                providersUrlTemplate: $providersUrl,
+                providers: ProviderRegistryClient::resolveProviders($httpClient, $rootMetadata, $mirror->url),
+            );
+        }
+
         // Inline format: packages key contains all package data directly
         $packages = $rootMetadata['packages'] ?? null;
 
