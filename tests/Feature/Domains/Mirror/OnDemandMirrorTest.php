@@ -5,7 +5,6 @@ use App\Domains\Mirror\Actions\RemoveStaleMirrorVersionsAction;
 use App\Domains\Mirror\Contracts\Enums\MirrorSyncMode;
 use App\Domains\Mirror\Jobs\RefreshMirrorPackageJob;
 use App\Domains\Mirror\Jobs\SyncMirrorJob;
-use App\Domains\Mirror\Jobs\SyncMirrorVersionJob;
 use App\Domains\Repository\Contracts\Enums\RepositorySyncStatus;
 use App\Domains\Security\Jobs\ScanPackageVersionsJob;
 use App\Models\AccessToken;
@@ -18,7 +17,6 @@ use App\Models\User;
 use Composer\MetadataMinifier\MetadataMinifier;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -315,8 +313,6 @@ it('keeps versions written after an older upstream list was read', function () {
 });
 
 it('syncs only the imported packages of an on-demand mirror', function () {
-    Bus::fake(SyncMirrorVersionJob::class);
-
     SyncMirrorJob::dispatchSync($this->mirror);
 
     expect($this->mirror->refresh()->sync_status)->toBe(RepositorySyncStatus::Ok);
