@@ -127,6 +127,16 @@ it('imports an unknown package on its first metadata request', function () {
         ->and($package->versions()->count())->toBe(2);
 });
 
+it('takes the description of an imported package from upstream', function () {
+    $this->upstream->versions[1]['description'] = 'A mirrored package';
+
+    $this->withHeaders($this->composerHeaders)
+        ->getJson('/acme/p2/vendor/pkg.json')
+        ->assertOk();
+
+    expect(Package::query()->where('name', 'vendor/pkg')->sole()->description)->toBe('A mirrored package');
+});
+
 it('advertises archives that are downloaded on their first install', function () {
     $response = $this->withHeaders($this->composerHeaders)
         ->getJson('/acme/p2/vendor/pkg.json')

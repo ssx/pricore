@@ -3,6 +3,7 @@
 namespace App\Domains\Mirror\Jobs;
 
 use App\Domains\Mirror\Actions\RemoveStaleMirrorVersionsAction;
+use App\Domains\Mirror\Actions\UpdateMirrorPackageDescriptionAction;
 use App\Domains\Mirror\Exceptions\MirrorSyncException;
 use App\Domains\Mirror\Services\RegistryClient\RegistryClientFactory;
 use App\Domains\Repository\Contracts\Data\DistArchiveData;
@@ -39,8 +40,10 @@ class SyncMirrorPackageJob implements ShouldQueue
         public CarbonInterface $listedAt,
     ) {}
 
-    public function handle(RemoveStaleMirrorVersionsAction $removeStaleMirrorVersionsAction): void
-    {
+    public function handle(
+        RemoveStaleMirrorVersionsAction $removeStaleMirrorVersionsAction,
+        UpdateMirrorPackageDescriptionAction $updateMirrorPackageDescriptionAction,
+    ): void {
         if ($this->batch()?->cancelled()) {
             return;
         }
@@ -73,7 +76,13 @@ class SyncMirrorPackageJob implements ShouldQueue
 
         // Only new or changed versions, or versions missing dist archives, get a job.
         $mirrorDist = $this->mirror->downloadsDistsDuringSync();
-        $existingVersions = $this->getExistingVersions($mirrorDist);
+        $package = $this->findPackage();
+        $existingVersions = $package ? $this->getExistingVersions($package) : [];
+
+        // A package the version jobs have yet to create gets its description there.
+        if ($package?->mirror_uuid === $this->mirror->uuid) {
+            $updateMirrorPackageDescriptionAction->handle($package, $versions);
+        }
         $jobs = [];
         $skippedCount = 0;
 
@@ -147,22 +156,21 @@ class SyncMirrorPackageJob implements ShouldQueue
         });
     }
 
+    protected function findPackage(): ?Package
+    {
+        return Package::query()
+            ->where('organization_uuid', $this->mirror->organization_uuid)
+            ->where('name', $this->packageName)
+            ->first();
+    }
+
     /**
      * Get existing version references for the package to filter unchanged versions.
      *
      * @return array<string, array{reference: string|null, has_dist: bool}>
      */
-    protected function getExistingVersions(bool $checkDist): array
+    protected function getExistingVersions(Package $package): array
     {
-        $package = Package::query()
-            ->where('organization_uuid', $this->mirror->organization_uuid)
-            ->where('name', $this->packageName)
-            ->first();
-
-        if (! $package) {
-            return [];
-        }
-
         return PackageVersion::query()
             ->where('package_uuid', $package->uuid)
             ->get(['version', 'source_reference', 'dist_path'])
