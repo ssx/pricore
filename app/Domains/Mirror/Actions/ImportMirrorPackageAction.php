@@ -18,6 +18,7 @@ class ImportMirrorPackageAction
         protected FindOrCreateMirrorPackageAction $findOrCreateMirrorPackageAction,
         protected SyncMirrorPackageVersionAction $syncMirrorPackageVersionAction,
         protected RemoveStaleMirrorVersionsAction $removeStaleMirrorVersionsAction,
+        protected UpdateMirrorPackageDescriptionAction $updateMirrorPackageDescriptionAction,
     ) {}
 
     /**
@@ -68,6 +69,8 @@ class ImportMirrorPackageAction
             }
 
             $this->removeStaleMirrorVersionsAction->handle($mirror, [$packageName => $versions], $listedAt);
+
+            $this->updateMirrorPackageDescriptionAction->handle($package, $versions);
 
             $package->touch();
 

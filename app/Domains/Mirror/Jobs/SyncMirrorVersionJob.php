@@ -5,6 +5,7 @@ namespace App\Domains\Mirror\Jobs;
 use App\Domains\Mirror\Actions\DownloadMirrorDistAction;
 use App\Domains\Mirror\Actions\FindOrCreateMirrorPackageAction;
 use App\Domains\Mirror\Actions\SyncMirrorPackageVersionAction;
+use App\Domains\Mirror\Actions\UpdateMirrorPackageDescriptionAction;
 use App\Domains\Mirror\Contracts\Enums\SyncVersionResult;
 use App\Domains\Mirror\Exceptions\MirrorDistDownloadException;
 use App\Domains\Mirror\Services\RegistryClient\RegistryClientFactory;
@@ -41,6 +42,7 @@ class SyncMirrorVersionJob implements ShouldQueue
         SyncMirrorPackageVersionAction $syncMirrorPackageVersionAction,
         DownloadMirrorDistAction $downloadMirrorDistAction,
         RecordDistArchiveAction $recordDistArchiveAction,
+        UpdateMirrorPackageDescriptionAction $updateMirrorPackageDescriptionAction,
     ): void {
         if ($this->batch()?->cancelled()) {
             return;
@@ -62,6 +64,10 @@ class SyncMirrorVersionJob implements ShouldQueue
             $this->incrementCounter(SyncVersionResult::Skipped);
 
             return;
+        }
+
+        if ($package->description === null && $package->mirror_uuid === $this->mirror->uuid) {
+            $updateMirrorPackageDescriptionAction->handle($package, $versions);
         }
 
         $result = $syncMirrorPackageVersionAction->handle(

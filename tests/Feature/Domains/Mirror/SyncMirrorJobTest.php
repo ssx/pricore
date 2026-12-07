@@ -559,3 +559,55 @@ it('fails a sync log left pending when the worker kills the job', function () {
         ->and($syncLog->error_message)->toContain('has timed out')
         ->and($this->mirror->refresh()->sync_status)->toBe(RepositorySyncStatus::Failed);
 });
+
+it('takes the package description from the newest stable version', function () {
+    Http::fake([
+        'satis.example.com/packages.json' => Http::response([
+            'packages' => [
+                'vendor/pkg' => [
+                    '1.0.0' => ['name' => 'vendor/pkg', 'version' => '1.0.0', 'description' => 'Old', 'dist' => ['reference' => 'a']],
+                    '2.0.0' => ['name' => 'vendor/pkg', 'version' => '2.0.0', 'description' => ' Current ', 'dist' => ['reference' => 'b']],
+                    '3.0.0-beta1' => ['name' => 'vendor/pkg', 'version' => '3.0.0-beta1', 'description' => 'Beta', 'dist' => ['reference' => 'c']],
+                    'dev-main' => ['name' => 'vendor/pkg', 'version' => 'dev-main', 'description' => 'Dev', 'dist' => ['reference' => 'd']],
+                ],
+                'vendor/beta' => [
+                    '1.0.0-RC1' => ['name' => 'vendor/beta', 'version' => '1.0.0-RC1', 'description' => 'Release candidate', 'dist' => ['reference' => 'e']],
+                ],
+            ],
+        ]),
+    ]);
+
+    SyncMirrorJob::dispatchSync($this->mirror);
+
+    expect(Package::query()->where('name', 'vendor/pkg')->sole()->description)->toBe('Current')
+        ->and(Package::query()->where('name', 'vendor/beta')->sole()->description)->toBe('Release candidate');
+});
+
+it('updates the description of an existing mirrored package', function () {
+    $package = Package::factory()->withoutRepository()->create([
+        'organization_uuid' => $this->organization->uuid,
+        'mirror_uuid' => $this->mirror->uuid,
+        'name' => 'vendor/pkg',
+        'description' => 'Outdated',
+    ]);
+
+    PackageVersion::factory()->create([
+        'package_uuid' => $package->uuid,
+        'version' => '1.0.0',
+        'source_reference' => 'abc',
+    ]);
+
+    Http::fake([
+        'satis.example.com/packages.json' => Http::response([
+            'packages' => [
+                'vendor/pkg' => [
+                    '1.0.0' => ['name' => 'vendor/pkg', 'version' => '1.0.0', 'description' => 'Fresh', 'dist' => ['reference' => 'abc']],
+                ],
+            ],
+        ]),
+    ]);
+
+    SyncMirrorJob::dispatchSync($this->mirror);
+
+    expect($package->refresh()->description)->toBe('Fresh');
+});
