@@ -23,6 +23,7 @@ Pricore reads registries that serve a `packages.json` in one of these forms:
 
 - Packages listed inline in `packages.json`, as Satis does by default.
 - Packages split over `includes` files.
+- Composer v1 provider metadata with a `providers-url`, listing packages under `providers` or in `provider-includes` files, as repo.magento.com does.
 - Composer v2 metadata with a `metadata-url`. To import all packages, the registry must also list them under `available-packages`. Registries that don't, such as Packagist, can be mirrored on demand.
 
 ## Mirroring Packagist
