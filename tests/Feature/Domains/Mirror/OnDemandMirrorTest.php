@@ -353,6 +353,27 @@ it('scans an imported package for advisories only when its versions changed', fu
     Queue::assertPushed(ScanPackageVersionsJob::class, fn (ScanPackageVersionsJob $job) => $job->package->is($package));
 });
 
+it('touches an imported package only when a refresh changes its versions', function () {
+    $this->withHeaders($this->composerHeaders)->getJson('/acme/p2/vendor/pkg.json')->assertOk();
+
+    $package = Package::query()->where('name', 'vendor/pkg')->sole();
+    $importedAt = $package->updated_at;
+    $importMirrorPackageAction = app(ImportMirrorPackageAction::class);
+
+    $this->travel(1)->minute();
+    $importMirrorPackageAction->handle($this->mirror, 'vendor/pkg');
+
+    expect($package->fresh()->updated_at->equalTo($importedAt))->toBeTrue();
+
+    // Removing a version alone must still move the timestamp, as the
+    // remaining versions' timestamps do not reflect it.
+    $this->upstream->versions = [$this->upstream->versions[1]];
+    $this->travel(1)->minute();
+    $importMirrorPackageAction->handle($this->mirror, 'vendor/pkg');
+
+    expect($package->fresh()->updated_at->greaterThan($importedAt))->toBeTrue();
+});
+
 it('keeps versions written after an older upstream list was read', function () {
     $this->withHeaders($this->composerHeaders)->getJson('/acme/p2/vendor/pkg.json')->assertOk();
 

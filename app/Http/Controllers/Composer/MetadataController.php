@@ -149,7 +149,10 @@ class MetadataController extends Controller
             $versionsState->updated_at,
             $organization->slug,
             url('/'),
-            $package->mirror?->updated_at?->getTimestamp(),
+            // The only mirror setting the body depends on. Not the mirror's
+            // timestamp: every sync writes its status, which would rebuild the
+            // metadata of all its packages for nothing.
+            (int) $package->mirror?->downloadsDistsOnDemand(),
             (int) config('pricore.dist.enabled'),
         ]));
 

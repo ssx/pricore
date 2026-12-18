@@ -76,11 +76,16 @@ class ImportMirrorPackageAction
                 $changed = $changed || $result !== SyncVersionResult::Skipped;
             }
 
-            $this->removeStaleMirrorVersionsAction->handle($mirror, [$packageName => $versions], $listedAt);
+            $removed = $this->removeStaleMirrorVersionsAction->handle($mirror, [$packageName => $versions], $listedAt);
 
             $this->updateMirrorPackageDescriptionAction->handle($package, $versions);
 
-            $package->touch();
+            // The package's timestamp is part of the cached metadata's key, and
+            // on-demand packages are re-imported every few minutes: touching it
+            // when nothing changed would rebuild the metadata on every refresh.
+            if ($changed || $removed > 0) {
+                $package->touch();
+            }
 
             return $package;
         });
