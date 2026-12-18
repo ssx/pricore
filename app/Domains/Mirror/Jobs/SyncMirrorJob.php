@@ -60,7 +60,7 @@ class SyncMirrorJob implements ShouldBeUnique, ShouldQueue
             // An on-demand mirror keeps the packages Composer asked for up to date.
             $availablePackages = $this->mirror->isOnDemand()
                 ? $this->mirror->packages()->orderBy('name')->pluck('name')->all()
-                : RegistryClientFactory::make($this->mirror)->getAvailablePackages();
+                : RegistryClientFactory::make($this->mirror, refresh: true)->getAvailablePackages();
 
             if (empty($availablePackages)) {
                 $this->completeSyncLogEmpty($syncLog);

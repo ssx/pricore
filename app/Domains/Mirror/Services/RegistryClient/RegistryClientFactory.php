@@ -11,19 +11,30 @@ use Illuminate\Support\Str;
 
 class RegistryClientFactory
 {
-    public static function make(Mirror $mirror): RegistryClientInterface
+    /**
+     * Seconds allowed for the root packages.json. Registries that inline
+     * their whole catalogue (e.g. Wyomind) serve several megabytes slowly.
+     */
+    protected const ROOT_METADATA_TIMEOUT = 120;
+
+    /**
+     * @param  bool  $refresh  Fetch the root document again even if it is cached.
+     */
+    public static function make(Mirror $mirror, bool $refresh = false): RegistryClientInterface
     {
         $httpClient = static::createHttpClient($mirror);
+        $cacheKey = "mirror-root-metadata:{$mirror->uuid}";
+        $fetch = fn (): array => static::fetchRootMetadata($httpClient, $mirror);
 
         // On-demand mirrors build a client for every package Composer asks
-        // for, so the root document is reused for a while instead.
-        $rootMetadata = $mirror->isOnDemand()
-            ? Cache::remember(
-                "mirror-root-metadata:{$mirror->uuid}",
-                now()->addMinutes(10),
-                fn (): array => static::fetchRootMetadata($httpClient, $mirror),
-            )
-            : static::fetchRootMetadata($httpClient, $mirror);
+        // for, so the root document is reused for a while instead. A full sync
+        // builds one in every package and version job, so it reuses the root
+        // document the sync job fetched rather than downloading it again.
+        $rootMetadata = match (true) {
+            $mirror->isOnDemand() => Cache::remember($cacheKey, now()->addMinutes(10), $fetch),
+            $refresh => tap($fetch(), fn (array $metadata) => Cache::put($cacheKey, $metadata, now()->addHours(6))),
+            default => Cache::remember($cacheKey, now()->addHours(6), $fetch),
+        };
 
         return static::createClient($httpClient, $rootMetadata, $mirror);
     }
@@ -35,7 +46,7 @@ class RegistryClientFactory
     {
         $packagesUrl = Str::finish($mirror->url, '/').'packages.json';
 
-        $response = $httpClient->get($packagesUrl);
+        $response = $httpClient->get($packagesUrl, ['timeout' => static::ROOT_METADATA_TIMEOUT]);
 
         if (! $response->successful()) {
             throw new MirrorSyncException(

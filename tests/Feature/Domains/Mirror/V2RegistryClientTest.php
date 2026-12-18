@@ -270,3 +270,36 @@ it('only checks the reference that sync stores', function () {
 
     expect(array_keys($versions))->toBe(['1.0.0']);
 });
+
+it('reuses the root packages.json across clients of a full mirror', function () {
+    Http::fake([
+        'registry.example.com/packages.json' => Http::response([
+            'packages' => [
+                'vendor/pkg' => [
+                    '1.0.0' => ['name' => 'vendor/pkg', 'version' => '1.0.0'],
+                ],
+            ],
+        ]),
+    ]);
+
+    RegistryClientFactory::make($this->mirror);
+    $versions = RegistryClientFactory::make($this->mirror)->getPackageVersions('vendor/pkg');
+
+    expect(array_keys($versions))->toBe(['1.0.0']);
+    Http::assertSentCount(1);
+});
+
+it('fetches the root packages.json again when a refresh is asked for', function () {
+    Http::fake([
+        'registry.example.com/packages.json' => Http::sequence()
+            ->push(['packages' => ['vendor/pkg' => ['1.0.0' => ['name' => 'vendor/pkg', 'version' => '1.0.0']]]])
+            ->push(['packages' => ['vendor/pkg' => ['2.0.0' => ['name' => 'vendor/pkg', 'version' => '2.0.0']]]]),
+    ]);
+
+    RegistryClientFactory::make($this->mirror);
+    RegistryClientFactory::make($this->mirror, refresh: true);
+    $versions = RegistryClientFactory::make($this->mirror)->getPackageVersions('vendor/pkg');
+
+    expect(array_keys($versions))->toBe(['2.0.0']);
+    Http::assertSentCount(2);
+});
