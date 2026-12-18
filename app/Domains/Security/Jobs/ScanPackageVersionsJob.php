@@ -24,7 +24,9 @@ class ScanPackageVersionsJob implements ShouldQueue
 
     public function __construct(
         public Package $package,
-    ) {}
+    ) {
+        $this->onQueue('scans');
+    }
 
     public function handle(
         MatchAdvisoriesForPackageAction $matchAdvisoriesForPackageAction,

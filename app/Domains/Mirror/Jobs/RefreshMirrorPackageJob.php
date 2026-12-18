@@ -18,7 +18,9 @@ class RefreshMirrorPackageJob implements ShouldBeUnique, ShouldQueue
 
     public function __construct(
         public Package $package,
-    ) {}
+    ) {
+        $this->onQueue('mirrors');
+    }
 
     public function uniqueId(): string
     {

@@ -39,7 +39,9 @@ class SyncRefJob implements ShouldQueue
         public Repository $repository,
         public RefData $ref,
         public ?string $clonePath = null,
-    ) {}
+    ) {
+        $this->onQueue('repositories');
+    }
 
     /**
      * @return array<int, object>

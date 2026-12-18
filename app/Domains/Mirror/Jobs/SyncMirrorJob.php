@@ -32,7 +32,9 @@ class SyncMirrorJob implements ShouldBeUnique, ShouldQueue
 
     public function __construct(
         public Mirror $mirror
-    ) {}
+    ) {
+        $this->onQueue('mirrors');
+    }
 
     public function uniqueId(): string
     {
@@ -110,6 +112,7 @@ class SyncMirrorJob implements ShouldBeUnique, ShouldQueue
 
             $batch = Bus::batch($jobs)
                 ->name("sync-mirror:{$this->mirror->uuid}")
+                ->onQueue('mirrors')
                 ->allowFailures()
                 ->finally(function (Batch $batch) use ($syncLogUuid, $mirrorUuid) {
                     CompleteMirrorSyncBatchJob::dispatchSync(

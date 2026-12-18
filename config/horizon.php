@@ -209,9 +209,23 @@ return [
     */
 
     'defaults' => [
+        // Repository syncs get their own workers, so a large mirror sync or
+        // security scan backlog cannot hold up a repository's new versions.
+        'supervisor-repositories' => [
+            'connection' => 'redis',
+            'queue' => ['repositories'],
+            'balance' => 'simple',
+            'maxProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 60,
+            'nice' => 0,
+        ],
         'supervisor-1' => [
             'connection' => 'redis',
-            'queue' => ['default'],
+            'queue' => ['default', 'mirrors', 'scans'],
             'balance' => 'auto',
             'autoScalingStrategy' => 'time',
             'maxProcesses' => 1,
@@ -226,6 +240,9 @@ return [
 
     'environments' => [
         'production' => [
+            'supervisor-repositories' => [
+                'maxProcesses' => 2,
+            ],
             'supervisor-1' => [
                 'maxProcesses' => 10,
                 'balanceMaxShift' => 1,
@@ -234,6 +251,9 @@ return [
         ],
 
         'local' => [
+            'supervisor-repositories' => [
+                'timeout' => 60 * 5,
+            ],
             'supervisor-1' => [
                 'maxProcesses' => 3,
                 'timeout' => 60 * 5,

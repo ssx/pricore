@@ -35,7 +35,9 @@ class SyncMirrorVersionJob implements ShouldQueue
         public Mirror $mirror,
         public string $packageName,
         public string $version,
-    ) {}
+    ) {
+        $this->onQueue('mirrors');
+    }
 
     public function handle(
         FindOrCreateMirrorPackageAction $findOrCreateMirrorPackageAction,

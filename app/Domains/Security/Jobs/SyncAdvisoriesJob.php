@@ -21,6 +21,11 @@ class SyncAdvisoriesJob implements ShouldBeUnique, ShouldQueue
 
     public int $uniqueFor = 3600;
 
+    public function __construct()
+    {
+        $this->onQueue('scans');
+    }
+
     public function uniqueId(): string
     {
         return 'sync-advisories';
