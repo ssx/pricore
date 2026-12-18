@@ -29,7 +29,9 @@ class GenericGitProvider extends AbstractGitProvider
      */
     public function getTags(): array
     {
-        $output = $this->runGitCommand(['ls-remote', '--tags', '--refs', '--', $this->gitRemote()->url]);
+        // Without --refs, an annotated tag is also listed peeled as "<tag>^{}",
+        // the commit it points to, which is the reference Composer expects
+        $output = $this->runGitCommand(['ls-remote', '--tags', '--', $this->gitRemote()->url]);
 
         return $this->parseLsRemoteOutput($output, 'refs/tags/');
     }
@@ -291,6 +293,7 @@ class GenericGitProvider extends AbstractGitProvider
     {
         $lines = explode("\n", $output);
         $refs = [];
+        $peeled = [];
 
         foreach ($lines as $line) {
             if (empty(trim($line))) {
@@ -309,8 +312,11 @@ class GenericGitProvider extends AbstractGitProvider
             if (Str::startsWith($refName, $prefix)) {
                 $name = substr($refName, strlen($prefix));
 
-                // Filter out dereferenced tags (ending in ^{})
+                // A peeled annotated tag names the commit behind the tag object,
+                // so it replaces the tag object's SHA instead of adding a tag
                 if (Str::endsWith($name, '^{}')) {
+                    $peeled[substr($name, 0, -3)] = $sha;
+
                     continue;
                 }
 
@@ -321,6 +327,9 @@ class GenericGitProvider extends AbstractGitProvider
             }
         }
 
-        return $refs;
+        return array_map(
+            fn (array $ref) => ['name' => $ref['name'], 'commit' => $peeled[$ref['name']] ?? $ref['commit']],
+            $refs,
+        );
     }
 }
