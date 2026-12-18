@@ -4,10 +4,13 @@ namespace App\Domains\Repository\Actions;
 
 use App\Models\DistArchive;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Storage;
 
 class PurgeDistArchiveFilesTask
 {
+    public function __construct(
+        protected DeleteDistArchiveFileTask $deleteDistArchiveFile,
+    ) {}
+
     /**
      * Delete archive files for a set of packages before their rows disappear.
      *
@@ -24,14 +27,13 @@ class PurgeDistArchiveFilesTask
             return 0;
         }
 
-        $disk = Storage::disk(config('pricore.dist.disk'));
         $deleted = 0;
 
         DistArchive::query()
             ->whereIn('package_uuid', $packageUuids->all())
             ->lazyById(500, 'uuid')
-            ->each(function (DistArchive $archive) use ($disk, &$deleted) {
-                $disk->delete($archive->path);
+            ->each(function (DistArchive $archive) use ($packageUuids, &$deleted) {
+                $this->deleteDistArchiveFile->handle($archive->path, exceptPackageUuids: $packageUuids->all());
                 $deleted++;
             });
 

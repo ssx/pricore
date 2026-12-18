@@ -6,12 +6,12 @@ use App\Models\DistArchive;
 use App\Models\Package;
 use App\Models\PackageVersion;
 use Illuminate\Database\Query\Builder as QueryBuilder;
-use Illuminate\Support\Facades\Storage;
 
 class CleanupDistArchivesAction
 {
     public function __construct(
         protected RemoveDistArchiveTask $removeDistArchive,
+        protected DeleteDistArchiveFileTask $deleteDistArchiveFile,
     ) {}
 
     /**
@@ -123,7 +123,6 @@ class CleanupDistArchivesAction
             return 0;
         }
 
-        $disk = Storage::disk(config('pricore.dist.disk'));
         $cutoff = now()->subDays($keepDays);
         $removed = 0;
 
@@ -131,9 +130,9 @@ class CleanupDistArchivesAction
             ->detached()
             ->where('detached_at', '<', $cutoff)
             ->lazyById(500, 'uuid')
-            ->each(function (DistArchive $archive) use ($disk, &$removed) {
-                $disk->delete($archive->path);
+            ->each(function (DistArchive $archive) use (&$removed) {
                 $archive->delete();
+                $this->deleteDistArchiveFile->handle($archive->path);
                 $removed++;
             });
 

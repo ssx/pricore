@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property string $package_version_uuid
  * @property string $source_reference
  * @property string $path
+ * @property string|null $upstream_url
  * @property string|null $shasum
  * @property int|null $size
  * @property Carbon|null $detached_at

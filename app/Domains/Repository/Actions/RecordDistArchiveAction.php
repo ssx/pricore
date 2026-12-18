@@ -6,10 +6,13 @@ use App\Domains\Repository\Contracts\Data\DistArchiveData;
 use App\Models\DistArchive;
 use App\Models\PackageVersion;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 class RecordDistArchiveAction
 {
+    public function __construct(
+        protected DeleteDistArchiveFileTask $deleteDistArchiveFile,
+    ) {}
+
     /**
      * Record an archive and point the version at it.
      *
@@ -43,17 +46,12 @@ class RecordDistArchiveAction
                 [
                     'package_uuid' => $version->package_uuid,
                     'path' => $archive->path,
+                    'upstream_url' => $archive->upstreamUrl,
                     'shasum' => $archive->shasum,
                     'size' => $archive->size,
                     'detached_at' => null,
                 ],
             );
-
-            // Only reachable when the organization slug or package name changed
-            // under an existing archive; without this the old file is stranded.
-            if ($existingPath && $existingPath !== $archive->path) {
-                Storage::disk(config('pricore.dist.disk'))->delete($existingPath);
-            }
 
             DistArchive::query()
                 ->where('package_version_uuid', $version->uuid)
@@ -73,6 +71,13 @@ class RecordDistArchiveAction
                 'dist_size' => $archive->size,
                 'dist_failed_at' => null,
             ]);
+
+            // Reachable when the organization slug or package name changed under
+            // an existing archive, or a mirror served other bytes for the same
+            // commit; without this the old file is stranded.
+            if ($existingPath && $existingPath !== $archive->path) {
+                $this->deleteDistArchiveFile->handle($existingPath);
+            }
 
             return $distArchive;
         });

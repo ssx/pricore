@@ -3,25 +3,26 @@
 namespace App\Domains\Repository\Actions;
 
 use App\Models\PackageVersion;
-use Illuminate\Support\Facades\Storage;
 
 class RemoveDistArchiveTask
 {
+    public function __construct(
+        protected DeleteDistArchiveFileTask $deleteDistArchiveFile,
+    ) {}
+
     /**
      * Drop every archive a version owns, files and rows alike, and clear the
      * pointer columns.
      */
     public function handle(PackageVersion $version): void
     {
-        $disk = Storage::disk(config('pricore.dist.disk'));
-
         foreach ($version->archives()->get() as $archive) {
-            $disk->delete($archive->path);
             $archive->delete();
+            $this->deleteDistArchiveFile->handle($archive->path, exceptVersionUuids: [$version->uuid]);
         }
 
         if ($version->dist_path) {
-            $disk->delete($version->dist_path);
+            $this->deleteDistArchiveFile->handle($version->dist_path, exceptVersionUuids: [$version->uuid]);
         }
 
         $version->update([

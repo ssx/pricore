@@ -86,7 +86,6 @@ class FetchMirrorDistOnDemandAction
                     $mirror,
                     $packageVersion,
                     $package,
-                    $organization->slug,
                 );
 
                 if (! $distArchiveData) {
@@ -132,6 +131,7 @@ class FetchMirrorDistOnDemandAction
                 [
                     'package_uuid' => $currentVersion->package_uuid,
                     'path' => $distArchiveData->path,
+                    'upstream_url' => $distArchiveData->upstreamUrl,
                     'shasum' => $distArchiveData->shasum,
                     'size' => $distArchiveData->size,
                     'detached_at' => now(),

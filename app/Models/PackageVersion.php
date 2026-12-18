@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Domains\Repository\Actions\DeleteDistArchiveFileTask;
 use App\Domains\Repository\Contracts\Data\DistArchiveData;
 use App\Models\Concerns\HasUuids;
 use Database\Factories\PackageVersionFactory;
@@ -15,7 +16,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * @property string $uuid
@@ -81,16 +81,16 @@ class PackageVersion extends Model
     protected static function booted(): void
     {
         static::deleting(function (PackageVersion $version) {
-            $disk = Storage::disk(config('pricore.dist.disk'));
+            $deleteDistArchiveFile = app(DeleteDistArchiveFileTask::class);
 
             // A version owns every archive ever built for it, not just the one
             // dist_path points at. The rows themselves go by foreign key cascade.
             foreach ($version->archives as $archive) {
-                $disk->delete($archive->path);
+                $deleteDistArchiveFile->handle($archive->path, exceptVersionUuids: [$version->uuid]);
             }
 
             if ($version->dist_path) {
-                $disk->delete($version->dist_path);
+                $deleteDistArchiveFile->handle($version->dist_path, exceptVersionUuids: [$version->uuid]);
             }
         });
 
