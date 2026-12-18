@@ -49,6 +49,19 @@ it('detects the Composer v2 format and prioritizes it over inline packages', fun
     expect($client->getAvailablePackages())->toBe(['vendor/pkg']);
 });
 
+it('identifies itself to the registry as a Composer client', function () {
+    Http::fake([
+        'registry.example.com/packages.json' => Http::response([
+            'metadata-url' => '/p2/%package%.json',
+            'available-packages' => ['vendor/pkg'],
+        ]),
+    ]);
+
+    RegistryClientFactory::make($this->mirror);
+
+    Http::assertSent(fn ($request) => str_starts_with($request->header('User-Agent')[0] ?? '', 'Composer/'));
+});
+
 it('falls back to the inline v1 client when no metadata-url is present', function () {
     Http::fake([
         'registry.example.com/packages.json' => Http::response([
