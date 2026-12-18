@@ -1,6 +1,7 @@
 <?php
 
 use App\Domains\Mirror\Jobs\SyncMirrorVersionJob;
+use App\Domains\Mirror\Services\RegistryClient\RegistryClientFactory;
 use App\Domains\Repository\Contracts\Enums\RepositorySyncStatus;
 use App\Models\DistArchive;
 use App\Models\Mirror;
@@ -62,6 +63,9 @@ it('re-mirrors a dev version when its upstream reference moves', function () {
 
     $this->upstream->reference = $secondReference;
     $this->upstream->body = 'zip-two';
+
+    // The next sync fetches the root packages.json again before its version jobs run.
+    RegistryClientFactory::make($this->mirror, refresh: true);
 
     SyncMirrorVersionJob::dispatchSync($this->mirror, 'vendor/pkg', 'dev-main');
 
