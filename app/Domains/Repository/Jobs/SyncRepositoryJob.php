@@ -53,6 +53,7 @@ class SyncRepositoryJob implements ShouldBeUnique, ShouldQueue
         bool $force = false,
     ) {
         $this->force = $force;
+        $this->onQueue('repositories');
     }
 
     public function uniqueId(): string
@@ -149,6 +150,7 @@ class SyncRepositoryJob implements ShouldBeUnique, ShouldQueue
 
             $batch = Bus::batch($jobs)
                 ->name("sync-repository:{$this->repository->uuid}")
+                ->onQueue('repositories')
                 ->allowFailures()
                 ->finally(function (Batch $batch) use ($syncLogUuid, $repositoryUuid, $clonePath) {
                     CompleteSyncBatchJob::dispatchSync(

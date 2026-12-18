@@ -23,6 +23,7 @@ class ScanOrganizationPackagesAction
         }
 
         Bus::batch($jobs)
+            ->onQueue('scans')
             ->finally(function (Batch $batch) use ($organization) {
                 event(new AdvisorySyncCompleted($organization->uuid));
             })

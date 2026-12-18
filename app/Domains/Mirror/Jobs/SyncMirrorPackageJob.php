@@ -38,7 +38,9 @@ class SyncMirrorPackageJob implements ShouldQueue
         public Mirror $mirror,
         public string $packageName,
         public CarbonInterface $listedAt,
-    ) {}
+    ) {
+        $this->onQueue('mirrors');
+    }
 
     public function handle(
         RemoveStaleMirrorVersionsAction $removeStaleMirrorVersionsAction,
