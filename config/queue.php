@@ -73,6 +73,19 @@ return [
             'after_commit' => false,
         ],
 
+        // Worked by the imports supervisor. Jobs are pushed through the redis
+        // connection onto the same list; the worker that reserves a job applies
+        // this retry_after, which must outlast ImportOnDemandMirrorPackageJob's
+        // timeout or the job is handed out again while it still runs.
+        'redis-imports' => [
+            'driver' => 'redis',
+            'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
+            'queue' => 'imports',
+            'retry_after' => 660,
+            'block_for' => null,
+            'after_commit' => false,
+        ],
+
         'deferred' => [
             'driver' => 'deferred',
         ],

@@ -7,6 +7,11 @@ return [
         // needed for Packagist. Hosted installs can turn them off.
         'on_demand_enabled' => (bool) env('MIRROR_ON_DEMAND_ENABLED', true),
 
+        // A package with more versions than this is imported by a queued job
+        // instead of the metadata request, which PHP-FPM would end before a
+        // package like aws/aws-sdk-php (over 2,600 versions) is written.
+        'on_demand_request_version_limit' => (int) env('MIRROR_ON_DEMAND_REQUEST_VERSION_LIMIT', 500),
+
         'allowed_private_hosts' => array_values(array_filter(array_map(
             static fn (string $host): string => trim($host),
             explode(',', (string) env('MIRROR_ALLOWED_PRIVATE_HOSTS', '')),

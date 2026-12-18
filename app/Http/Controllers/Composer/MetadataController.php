@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Composer;
 use App\Domains\Composer\Actions\ResolveBaseUrlFirstServedAction;
 use App\Domains\Composer\Contracts\Data\VersionMetadataData;
 use App\Domains\Mirror\Actions\ResolveOnDemandMirrorPackageAction;
+use App\Domains\Mirror\Exceptions\MirrorPackageImportDeferredException;
 use App\Domains\Mirror\Exceptions\MirrorSyncException;
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
@@ -18,12 +19,19 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Sleep;
 
 class MetadataController extends Controller
 {
     private const int CACHE_TTL_HOURS = 24;
 
     private const int SETTLED_AFTER_SECONDS = 5;
+
+    // Well inside PHP-FPM's request limit. Composer retries a 503 three
+    // times, honouring Retry-After, so a large import gets about two minutes.
+    private const int IMPORT_WAIT_SECONDS = 20;
+
+    private const int IMPORT_RETRY_AFTER_SECONDS = 20;
 
     public function __construct(
         protected ResolveBaseUrlFirstServedAction $resolveBaseUrlFirstServedAction,
@@ -74,11 +82,18 @@ class MetadataController extends Controller
 
         if (! $package) {
             try {
-                $package = $this->resolveOnDemandMirrorPackageAction->handle($organization, $packageName);
+                $package = $this->resolveOnDemandMirrorPackageAction->handle($organization, $packageName, withinRequest: true);
             } catch (MirrorSyncException) {
                 return response()->json(['error' => 'The package could not be loaded from the upstream registry'], 502);
             } catch (LockTimeoutException) {
                 return response()->json(['error' => 'The package is still being loaded, try again shortly'], 503);
+            } catch (MirrorPackageImportDeferredException) {
+                $package = $this->waitForImport($organization, $packageName);
+
+                if (! $package) {
+                    return response()->json(['error' => 'The package is still being loaded, try again shortly'], 503)
+                        ->header('Retry-After', (string) self::IMPORT_RETRY_AFTER_SECONDS);
+                }
             }
         } else {
             $this->resolveOnDemandMirrorPackageAction->refreshIfStale($package);
@@ -176,6 +191,21 @@ class MetadataController extends Controller
         $response->isNotModified($request);
 
         return $response;
+    }
+
+    private function waitForImport(Organization $organization, string $packageName): ?Package
+    {
+        for ($second = 0; $second < self::IMPORT_WAIT_SECONDS; $second++) {
+            $package = $organization->packages()->where('name', $packageName)->first();
+
+            if ($package) {
+                return $package;
+            }
+
+            Sleep::for(1)->second();
+        }
+
+        return $organization->packages()->where('name', $packageName)->first();
     }
 
     private function withCacheHeaders(JsonResponse $response, \DateTimeInterface $lastModified, int $maxAge): JsonResponse
