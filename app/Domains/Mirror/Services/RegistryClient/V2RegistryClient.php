@@ -40,7 +40,9 @@ class V2RegistryClient implements RegistryClientInterface
         // is expected for packages without dev branches, so 404s are ignored.
         $devVersions = $this->fetchVersions($packageName, $this->metadataUrl($packageName.'~dev'), ignoreMissing: true);
 
-        return UpstreamMetadataFilter::versions($packageName, array_merge($versions, $devVersions));
+        // A union, not array_merge: versions such as "40" are integer keys,
+        // which array_merge would renumber from 0.
+        return UpstreamMetadataFilter::versions($packageName, $versions + $devVersions);
     }
 
     public function validateConnection(): bool
