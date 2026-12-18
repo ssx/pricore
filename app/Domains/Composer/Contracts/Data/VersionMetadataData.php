@@ -37,7 +37,7 @@ class VersionMetadataData extends Data
                 reference: $version->source_reference,
             ) : null,
             dist: $distUrl ? new SourceData(
-                type: 'zip',
+                type: $version->distType(),
                 url: $distUrl,
                 reference: $version->source_reference,
                 shasum: $version->dist_shasum,

@@ -156,7 +156,20 @@ class PackageVersion extends Model
             packageName: $this->package->name,
             version: $this->version,
             reference: $this->source_reference,
+            type: $this->distType(),
         );
+    }
+
+    /**
+     * The archive format Composer extracts the dist with. Pricore builds zip
+     * archives itself, but a mirror stores the upstream file as it came, so a
+     * mirrored version keeps the tar type its registry declared (Mirasvit).
+     */
+    public function distType(): string
+    {
+        return $this->package->mirror_uuid !== null && ($this->composer_json['dist']['type'] ?? null) === 'tar'
+            ? 'tar'
+            : 'zip';
     }
 
     /**

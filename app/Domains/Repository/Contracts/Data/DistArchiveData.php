@@ -98,8 +98,11 @@ class DistArchiveData extends Data
         string $packageName,
         string $version,
         string $reference,
+        string $type = 'zip',
     ): string {
-        return url("/{$organizationSlug}/dists/{$packageName}/{$version}/{$reference}.zip");
+        // Composer names the downloaded file after the URL, so the extension
+        // must match the archive's format
+        return url("/{$organizationSlug}/dists/{$packageName}/{$version}/{$reference}.{$type}");
     }
 
     /**
