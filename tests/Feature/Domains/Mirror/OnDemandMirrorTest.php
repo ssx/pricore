@@ -3,6 +3,8 @@
 use App\Domains\Mirror\Actions\ImportMirrorPackageAction;
 use App\Domains\Mirror\Actions\RemoveStaleMirrorVersionsAction;
 use App\Domains\Mirror\Contracts\Enums\MirrorSyncMode;
+use App\Domains\Mirror\Exceptions\MirrorSyncException;
+use App\Domains\Mirror\Jobs\ImportOnDemandMirrorPackageJob;
 use App\Domains\Mirror\Jobs\RefreshMirrorPackageJob;
 use App\Domains\Mirror\Jobs\SyncMirrorJob;
 use App\Domains\Repository\Contracts\Enums\RepositorySyncStatus;
@@ -21,6 +23,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 
 use function Pest\Laravel\actingAs;
@@ -159,6 +162,55 @@ it('imports an unknown package on its first dev metadata request', function () {
         ->assertOk();
 
     expect(Package::query()->where('name', 'vendor/pkg')->exists())->toBeTrue();
+});
+
+it('imports a package with more versions than a request allows through the queue', function () {
+    config(['pricore.mirrors.on_demand_request_version_limit' => 1]);
+
+    $response = $this->withHeaders($this->composerHeaders)
+        ->getJson('/acme/p2/vendor/pkg.json')
+        ->assertOk();
+
+    expect(MetadataMinifier::expand($response->json('packages')['vendor/pkg']))->toHaveCount(2)
+        ->and(Cache::has("mirror-package-importing:{$this->organization->uuid}:vendor/pkg"))->toBeFalse();
+});
+
+it('asks Composer to retry while a large package is still being imported', function () {
+    Queue::fake([ImportOnDemandMirrorPackageJob::class]);
+    Sleep::fake();
+    config(['pricore.mirrors.on_demand_request_version_limit' => 1]);
+
+    $this->withHeaders($this->composerHeaders)
+        ->getJson('/acme/p2/vendor/pkg.json')
+        ->assertStatus(503)
+        ->assertHeader('Retry-After', '20');
+
+    Queue::assertPushedOn('imports', ImportOnDemandMirrorPackageJob::class, fn (ImportOnDemandMirrorPackageJob $job) => $job->packageName === 'vendor/pkg');
+
+    // A retry waits for the queued import without asking upstream again.
+    $this->withHeaders($this->composerHeaders)
+        ->getJson('/acme/p2/vendor/pkg.json')
+        ->assertStatus(503);
+
+    expect(($this->metadataRequestCount)('vendor/pkg'))->toBe(1)
+        ->and(Package::query()->count())->toBe(0);
+    Queue::assertPushed(ImportOnDemandMirrorPackageJob::class, 1);
+});
+
+it('lets the next request queue the import again after a queued import fails', function () {
+    Queue::fake([ImportOnDemandMirrorPackageJob::class]);
+    Sleep::fake();
+    config(['pricore.mirrors.on_demand_request_version_limit' => 1]);
+
+    $this->withHeaders($this->composerHeaders)
+        ->getJson('/acme/p2/vendor/pkg.json')
+        ->assertStatus(503);
+
+    $this->upstream->status = 500;
+
+    expect(fn () => app()->call([new ImportOnDemandMirrorPackageJob($this->organization, 'vendor/pkg'), 'handle']))
+        ->toThrow(MirrorSyncException::class)
+        ->and(Cache::has("mirror-package-importing:{$this->organization->uuid}:vendor/pkg"))->toBeFalse();
 });
 
 it('remembers names the mirror does not have', function () {

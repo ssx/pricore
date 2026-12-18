@@ -3,6 +3,7 @@
 namespace App\Domains\Mirror\Actions;
 
 use App\Domains\Mirror\Contracts\Enums\SyncVersionResult;
+use App\Domains\Mirror\Exceptions\MirrorPackageImportDeferredException;
 use App\Domains\Mirror\Exceptions\MirrorPackageNotFoundException;
 use App\Domains\Mirror\Exceptions\MirrorSyncException;
 use App\Domains\Mirror\Services\RegistryClient\RegistryClientFactory;
@@ -29,8 +30,9 @@ class ImportMirrorPackageAction
      * Returns null when upstream does not have the package.
      *
      * @throws MirrorSyncException when upstream fails to answer
+     * @throws MirrorPackageImportDeferredException when upstream lists more than $versionLimit versions; nothing is written
      */
-    public function handle(Mirror $mirror, string $packageName): ?Package
+    public function handle(Mirror $mirror, string $packageName, ?int $versionLimit = null): ?Package
     {
         // Taken before the list is read, so removing stale versions cannot
         // delete one that a concurrent sync writes after this read.
@@ -49,6 +51,12 @@ class ImportMirrorPackageAction
 
         if ($versions === []) {
             return null;
+        }
+
+        if ($versionLimit !== null && count($versions) > $versionLimit) {
+            throw new MirrorPackageImportDeferredException(
+                "{$packageName} has ".count($versions)." versions, more than {$versionLimit}",
+            );
         }
 
         $changed = false;

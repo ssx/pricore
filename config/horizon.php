@@ -223,6 +223,20 @@ return [
             'timeout' => 60,
             'nice' => 0,
         ],
+        // On-demand imports too large for a metadata request. Composer waits
+        // on them, so they skip the mirror sync and security scan backlog.
+        'supervisor-imports' => [
+            'connection' => 'redis-imports',
+            'queue' => ['imports'],
+            'balance' => 'simple',
+            'maxProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 256,
+            'tries' => 1,
+            'timeout' => 600,
+            'nice' => 0,
+        ],
         'supervisor-1' => [
             'connection' => 'redis',
             'queue' => ['default', 'mirrors', 'scans'],
@@ -241,6 +255,9 @@ return [
     'environments' => [
         'production' => [
             'supervisor-repositories' => [
+                'maxProcesses' => 2,
+            ],
+            'supervisor-imports' => [
                 'maxProcesses' => 2,
             ],
             'supervisor-1' => [
