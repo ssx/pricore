@@ -28,6 +28,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $default_branch
  * @property array<int, string>|null $package_paths
  * @property string|null $tag_format
+ * @property array<int, string>|null $branch_filter
  * @property Carbon|null $full_sync_requested_at
  * @property Carbon|null $sync_requested_at
  * @property string|null $webhook_id
@@ -76,6 +77,7 @@ class Repository extends Model
         'last_synced_at' => 'datetime',
         'webhook_secret' => 'encrypted',
         'package_paths' => 'array',
+        'branch_filter' => 'array',
         'full_sync_requested_at' => 'datetime',
         'sync_requested_at' => 'datetime',
     ];

@@ -9,6 +9,7 @@ use App\Domains\Repository\Actions\CreateRepositoryAction;
 use App\Domains\Repository\Actions\DeleteWebhookAction;
 use App\Domains\Repository\Actions\PurgeDistArchiveFilesTask;
 use App\Domains\Repository\Actions\RequestRepositorySyncAction;
+use App\Domains\Repository\Actions\UpdateBranchFilterAction;
 use App\Domains\Repository\Actions\UpdatePackagePathsAction;
 use App\Domains\Repository\Actions\UpdateTagFormatAction;
 use App\Domains\Repository\Contracts\Data\BulkImportResultData;
@@ -122,8 +123,12 @@ class RepositoryController extends ApiController
      *
      * `tag_format` describes tags that release a single package, such as `{package}@{version}`
      * or `{path}/{version}`. Send `null` to treat every tag as a release of all packages.
+     *
+     * `branch_filter` lists the branches to sync, by name or with `*` and `?` wildcards such
+     * as `release/*`. Send `[]` to sync tags only or `null` to sync every branch. Versions
+     * of branches left out are removed with their archives by the sync this starts.
      */
-    public function update(UpdateRepositoryRequest $request, Organization $organization, Repository $repository, UpdatePackagePathsAction $updatePackagePathsAction, UpdateTagFormatAction $updateTagFormatAction): RepositoryData
+    public function update(UpdateRepositoryRequest $request, Organization $organization, Repository $repository, UpdatePackagePathsAction $updatePackagePathsAction, UpdateTagFormatAction $updateTagFormatAction, UpdateBranchFilterAction $updateBranchFilterAction): RepositoryData
     {
         $this->authorize('deleteRepository', $organization);
         $this->ensureBelongsToOrganization($organization, $repository);
@@ -134,6 +139,10 @@ class RepositoryController extends ApiController
 
         if ($request->has('tag_format')) {
             $updateTagFormatAction->handle($repository, $request->validated('tag_format'));
+        }
+
+        if ($request->has('branch_filter')) {
+            $updateBranchFilterAction->handle($repository, $request->validated('branch_filter'));
         }
 
         return RepositoryData::fromModel($repository->refresh()->loadCount('packages'), includeWebhookSecret: true);

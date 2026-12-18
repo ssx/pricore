@@ -6,6 +6,7 @@ use App\Domains\Repository\Actions\ClaimSharedVersionsAction;
 use App\Domains\Repository\Actions\CollectRefsAction;
 use App\Domains\Repository\Actions\CreateGitCloneAction;
 use App\Domains\Repository\Actions\CreateSyncLogAction;
+use App\Domains\Repository\Actions\FilterBranchesAction;
 use App\Domains\Repository\Actions\FilterChangedRefsAction;
 use App\Domains\Repository\Actions\PruneEmptyRefsAction;
 use App\Domains\Repository\Actions\RemoveStaleVersionsAction;
@@ -69,6 +70,7 @@ class SyncRepositoryJob implements ShouldBeUnique, ShouldQueue
         FilterChangedRefsAction $filterChangedRefsAction,
         RemoveStaleVersionsAction $removeStaleVersionsAction,
         PruneEmptyRefsAction $pruneEmptyRefsAction,
+        FilterBranchesAction $filterBranchesAction,
     ): void {
         if ($this->deferWhileBatchRuns()) {
             return;
@@ -88,7 +90,10 @@ class SyncRepositoryJob implements ShouldBeUnique, ShouldQueue
 
             $provider->ensureRepositoryAccess();
 
-            $refs = $claimSharedVersionsAction->handle($this->repository, $collectRefsAction->handle($provider));
+            $refs = $claimSharedVersionsAction->handle(
+                $this->repository,
+                $filterBranchesAction->handle($this->repository, $collectRefsAction->handle($provider)),
+            );
 
             // Read as late as possible: a request made while this job was queued
             // could not queue a job of its own, as this one holds the unique lock
