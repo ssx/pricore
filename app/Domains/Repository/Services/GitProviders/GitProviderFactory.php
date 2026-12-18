@@ -8,6 +8,8 @@ use App\Domains\Repository\Exceptions\GitProviderException;
 use App\Models\OrganizationSshKey;
 use App\Models\Repository;
 use App\Models\UserGitCredential;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
 
 class GitProviderFactory
 {
@@ -26,10 +28,10 @@ class GitProviderFactory
     /**
      * @return array<string, mixed>
      */
-    protected static function getCredentials(Repository $repository): array
+    public static function getCredentials(Repository $repository): array
     {
         if ($repository->provider === GitProvider::Git) {
-            return static::getSshCredentials($repository);
+            return static::getGenericGitCredentials($repository);
         }
 
         return static::resolveCredential($repository)->credentials ?? [];
@@ -56,6 +58,21 @@ class GitProviderFactory
             ->filter(fn (UserGitCredential $credential) => $credential->servesBaseUrl($repository->custom_base_url));
 
         return $candidates->count() === 1 ? $candidates->first() : null;
+    }
+
+    /**
+     * An http(s) remote authenticates with the username and password of its linked
+     * credential; any other remote with the organization's SSH key.
+     *
+     * @return array<string, mixed>
+     */
+    protected static function getGenericGitCredentials(Repository $repository): array
+    {
+        if ($repository->git_credential_uuid && Str::startsWith($repository->repo_identifier, ['http://', 'https://'])) {
+            return Arr::only($repository->gitCredential->credentials ?? [], ['username', 'password']);
+        }
+
+        return static::getSshCredentials($repository);
     }
 
     /**

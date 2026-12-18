@@ -37,7 +37,8 @@ class CreateRepositoryAction
 
         $isGenericGit = $provider === GitProvider::Git;
 
-        $gitCredential = $isGenericGit
+        // A generic Git repository uses a credential only when one is chosen; otherwise it reads over SSH or anonymously
+        $gitCredential = $isGenericGit && $gitCredentialUuid === null
             ? null
             : $this->resolveUserGitCredentialAction->handle($user, $provider, $gitCredentialUuid);
 

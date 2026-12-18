@@ -139,7 +139,7 @@ class GenericGitProvider extends AbstractGitProvider
             throw $e;
         } catch (GitProviderException $e) {
             throw new GitProviderException(
-                "Could not read {$redactedUrl}. Check the URL and, for a private repository, that the selected SSH key is added as a deploy key.\n\n".trim($e->getMessage()),
+                "Could not read {$redactedUrl}. Check the URL and, for a private repository, that the selected SSH key is added as a deploy key or the linked credential can read it.\n\n".trim($e->getMessage()),
                 previous: $e,
             );
         } catch (\Exception $e) {
@@ -205,28 +205,33 @@ class GenericGitProvider extends AbstractGitProvider
 
         // The URL is guaranteed http(s) here, so only credentials remain to check
         if ($this->hasCredential('username') && $this->hasCredential('password')) {
-            $username = urlencode($this->getCredential('username'));
-            $password = urlencode($this->getCredential('password'));
-
-            // Parse URL to inject credentials
-            $parts = parse_url($url);
-            if (! $parts) {
-                return $url;
-            }
-
-            $scheme = $parts['scheme'] ?? 'https';
-            $host = $parts['host'] ?? '';
-            $path = $parts['path'] ?? '';
-            $query = isset($parts['query']) ? '?'.$parts['query'] : '';
-            $fragment = isset($parts['fragment']) ? '#'.$parts['fragment'] : '';
-
-            // Handle port if present
-            $port = isset($parts['port']) ? ':'.$parts['port'] : '';
-
-            return "{$scheme}://{$username}:{$password}@{$host}{$port}{$path}{$query}{$fragment}";
+            return static::withUrlCredentials($url, $this->getCredential('username'), $this->getCredential('password'));
         }
 
         return $url;
+    }
+
+    public static function withUrlCredentials(string $url, string $username, string $password): string
+    {
+        $username = urlencode($username);
+        $password = urlencode($password);
+
+        // Parse URL to inject credentials
+        $parts = parse_url($url);
+        if (! $parts) {
+            return $url;
+        }
+
+        $scheme = $parts['scheme'] ?? 'https';
+        $host = $parts['host'] ?? '';
+        $path = $parts['path'] ?? '';
+        $query = isset($parts['query']) ? '?'.$parts['query'] : '';
+        $fragment = isset($parts['fragment']) ? '#'.$parts['fragment'] : '';
+
+        // Handle port if present
+        $port = isset($parts['port']) ? ':'.$parts['port'] : '';
+
+        return "{$scheme}://{$username}:{$password}@{$host}{$port}{$path}{$query}{$fragment}";
     }
 
     /**

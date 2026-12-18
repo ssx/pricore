@@ -5,6 +5,7 @@ namespace App\Domains\Repository\Actions;
 use App\Domains\Repository\Contracts\Enums\GitProvider;
 use App\Domains\Repository\Exceptions\GitProviderException;
 use App\Domains\Repository\Services\GitProviders\GenericGitProvider;
+use App\Domains\Repository\Services\GitProviders\GitProviderFactory;
 use App\Domains\Repository\Services\GitRemotes\GitRemotePolicy;
 use App\Domains\Repository\Services\GitRemotes\ResolvedGitRemote;
 use App\Models\Repository;
@@ -25,7 +26,7 @@ class CreateGitCloneAction
 
         // Checked at the point of use, not only at request validation: the row may
         // predate that validation, and the host may have moved since it was added.
-        $gitRemote = $this->gitRemotePolicy->resolve($repository->repo_identifier);
+        $gitRemote = $this->gitRemotePolicy->resolve($this->remoteUrl($repository));
 
         $clonePath = storage_path("app/git-clones/{$repository->uuid}");
 
@@ -38,6 +39,17 @@ class CreateGitCloneAction
         $this->createClone($repository, $gitRemote, $clonePath);
 
         return $clonePath;
+    }
+
+    protected function remoteUrl(Repository $repository): string
+    {
+        $credentials = GitProviderFactory::getCredentials($repository);
+
+        if (isset($credentials['username'], $credentials['password'])) {
+            return GenericGitProvider::withUrlCredentials($repository->repo_identifier, $credentials['username'], $credentials['password']);
+        }
+
+        return $repository->repo_identifier;
     }
 
     protected function createClone(Repository $repository, ResolvedGitRemote $gitRemote, string $clonePath): void
