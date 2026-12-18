@@ -13,6 +13,7 @@ use App\Domains\Repository\Actions\CreateRepositoryAction;
 use App\Domains\Repository\Actions\DeleteWebhookAction;
 use App\Domains\Repository\Actions\PurgeDistArchiveFilesTask;
 use App\Domains\Repository\Actions\RecordRepositoryViewTask;
+use App\Domains\Repository\Actions\UpdateBranchFilterAction;
 use App\Domains\Repository\Actions\UpdatePackagePathsAction;
 use App\Domains\Repository\Actions\UpdateTagFormatAction;
 use App\Domains\Repository\Contracts\Data\RepositoryData;
@@ -189,7 +190,7 @@ class RepositoryController extends Controller
         ]);
     }
 
-    public function update(UpdateRepositoryRequest $request, Organization $organization, Repository $repository, UpdateTagFormatAction $updateTagFormatAction): RedirectResponse
+    public function update(UpdateRepositoryRequest $request, Organization $organization, Repository $repository, UpdateTagFormatAction $updateTagFormatAction, UpdateBranchFilterAction $updateBranchFilterAction): RedirectResponse
     {
         if ($repository->organization_uuid !== $organization->uuid) {
             abort(404);
@@ -205,10 +206,14 @@ class RepositoryController extends Controller
         $tagFormatChanged = $request->has('tag_format')
             && $updateTagFormatAction->handle($repository, $request->validated('tag_format'));
 
+        $branchFilterChanged = $request->has('branch_filter')
+            && $updateBranchFilterAction->handle($repository, $request->validated('branch_filter'));
+
         $message = match (true) {
             $result->changed && $tagFormatChanged => 'Package paths and tag format updated and a sync has been started.',
             $result->changed => 'Package paths updated and a sync has been started.',
             $tagFormatChanged => 'Tag format updated and a sync has been started.',
+            $branchFilterChanged => 'Branch filter updated and a sync has been started.',
             default => 'Repository updated successfully.',
         };
 

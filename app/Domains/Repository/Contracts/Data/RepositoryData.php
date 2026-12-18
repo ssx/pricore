@@ -25,6 +25,8 @@ class RepositoryData extends Data
         /** @var array<int, string>|null */
         public ?array $packagePaths,
         public ?string $tagFormat,
+        /** @var array<int, string>|null */
+        public ?array $branchFilter,
         public bool $supportsWebhooks,
         public bool $supportsAutomaticWebhooks,
         public bool $webhookActive,
@@ -49,6 +51,7 @@ class RepositoryData extends Data
             packagesCount: $repository->packages_count ?? 0,
             packagePaths: $repository->package_paths,
             tagFormat: $repository->tag_format,
+            branchFilter: $repository->branch_filter,
             supportsWebhooks: $repository->provider->supportsWebhooks(),
             supportsAutomaticWebhooks: $repository->provider->supportsAutomaticWebhooks(),
             webhookActive: $webhookActive,

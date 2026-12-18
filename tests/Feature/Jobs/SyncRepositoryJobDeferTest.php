@@ -4,6 +4,7 @@ use App\Domains\Repository\Actions\ClaimSharedVersionsAction;
 use App\Domains\Repository\Actions\CollectRefsAction;
 use App\Domains\Repository\Actions\CreateGitCloneAction;
 use App\Domains\Repository\Actions\CreateSyncLogAction;
+use App\Domains\Repository\Actions\FilterBranchesAction;
 use App\Domains\Repository\Actions\FilterChangedRefsAction;
 use App\Domains\Repository\Actions\PruneEmptyRefsAction;
 use App\Domains\Repository\Actions\RemoveStaleVersionsAction;
@@ -54,6 +55,7 @@ beforeEach(function () {
         app(FilterChangedRefsAction::class),
         app(RemoveStaleVersionsAction::class),
         app(PruneEmptyRefsAction::class),
+        app(FilterBranchesAction::class),
     );
 });
 
