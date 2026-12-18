@@ -255,15 +255,18 @@ return [
     'environments' => [
         'production' => [
             'supervisor-repositories' => [
-                'maxProcesses' => 2,
+                'maxProcesses' => 1,
             ],
             'supervisor-imports' => [
                 'maxProcesses' => 2,
             ],
+            // Mirror syncs and scans are background work, so cap them and run
+            // them at a lower priority than the PHP-FPM workers serving Composer.
             'supervisor-1' => [
-                'maxProcesses' => 10,
+                'maxProcesses' => 4,
                 'balanceMaxShift' => 1,
                 'balanceCooldown' => 3,
+                'nice' => 10,
             ],
         ],
 
