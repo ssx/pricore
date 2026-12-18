@@ -65,9 +65,11 @@ class SecureMirrorHttpClient
         // DNS result above, so mirror traffic must connect directly.
         $options['proxy'] = '';
 
+        // Some registries (e.g. Amasty) answer 401 to any client whose user
+        // agent does not start with "Composer/", even with valid credentials.
         $request = Http::timeout(30)
             ->connectTimeout(10)
-            ->withUserAgent('Pricore Mirror Sync')
+            ->withUserAgent('Composer/2 (Pricore Mirror Sync)')
             ->withOptions($options);
 
         if ($this->urlPolicy->isSameOrigin($url->url, $this->mirror->url)) {
