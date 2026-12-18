@@ -1,6 +1,8 @@
 <?php
 
+use App\Domains\Repository\Contracts\Enums\RepositorySyncStatus;
 use App\Models\AccessToken;
+use App\Models\Mirror;
 use App\Models\Organization;
 use App\Models\Package;
 use App\Models\PackageVersion;
@@ -47,6 +49,44 @@ it('builds the metadata once while the package does not change', function () {
         ->and($second->getContent())->toBe($first->getContent())
         ->and($second->headers->get('ETag'))->toBe($first->headers->get('ETag'))
         ->and($second->headers->get('Last-Modified'))->toBe($first->headers->get('Last-Modified'));
+});
+
+it('keeps the cached metadata when its mirror records a sync', function () {
+    $mirror = Mirror::factory()->create([
+        'organization_uuid' => $this->organization->uuid,
+        'updated_at' => now()->subDay(),
+    ]);
+    Package::withoutTimestamps(fn () => $this->package->update(['mirror_uuid' => $mirror->uuid]));
+
+    ($this->getMetadata)()->assertOk();
+
+    $this->travel(1)->minute();
+    $mirror->update(['sync_status' => RepositorySyncStatus::Ok, 'last_synced_at' => now()]);
+
+    ($this->getMetadata)()->assertOk();
+
+    expect($this->versionLoads)->toBe(1);
+});
+
+it('rebuilds the cached metadata when its mirror starts fetching archives on demand', function () {
+    config(['pricore.dist.enabled' => true]);
+
+    $mirror = Mirror::factory()->create([
+        'organization_uuid' => $this->organization->uuid,
+        'mirror_dist' => true,
+        'lazy_dist' => false,
+        'updated_at' => now()->subDay(),
+    ]);
+    Package::withoutTimestamps(fn () => $this->package->update(['mirror_uuid' => $mirror->uuid]));
+
+    ($this->getMetadata)()->assertOk();
+
+    $this->travel(1)->minute();
+    $mirror->update(['lazy_dist' => true]);
+
+    ($this->getMetadata)()->assertOk();
+
+    expect($this->versionLoads)->toBe(2);
 });
 
 it('serves a version added after the metadata was cached', function () {
