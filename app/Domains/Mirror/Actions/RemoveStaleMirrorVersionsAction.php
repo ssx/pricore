@@ -31,7 +31,8 @@ class RemoveStaleMirrorVersionsAction
         $totalDeleted = 0;
 
         foreach ($packages as $package) {
-            $upstreamVersions = array_keys($allPackageVersions[$package->name] ?? []);
+            // Versions such as "40" come back from array_keys as integers.
+            $upstreamVersions = array_map('strval', array_keys($allPackageVersions[$package->name] ?? []));
 
             if (empty($upstreamVersions)) {
                 continue;

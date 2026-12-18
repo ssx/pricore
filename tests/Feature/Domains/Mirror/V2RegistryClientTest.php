@@ -101,6 +101,33 @@ it('fetches and expands both stable and dev versions', function () {
     expect($versions['dev-main']['dist']['reference'])->toBe('ref-dev');
 });
 
+it('keeps versions made only of digits under their own label', function () {
+    // PHP turns the keys "42", "41" and "40" into integers; merging the stable
+    // and dev versions must not renumber them.
+    Http::fake([
+        'registry.example.com/packages.json' => Http::response([
+            'metadata-url' => '/p2/%package%.json',
+            'available-packages' => ['vendor/pkg'],
+        ]),
+        'registry.example.com/p2/vendor/pkg.json' => Http::response(fakeMetadataResponse('vendor/pkg', [
+            ['name' => 'vendor/pkg', 'version' => '42', 'version_normalized' => '42.0.0.0', 'dist' => ['reference' => 'ref-42']],
+            ['name' => 'vendor/pkg', 'version' => '41', 'version_normalized' => '41.0.0.0', 'dist' => ['reference' => 'ref-41']],
+            ['name' => 'vendor/pkg', 'version' => '40', 'version_normalized' => '40.0.0.0', 'dist' => ['reference' => 'ref-40']],
+        ])),
+        'registry.example.com/p2/vendor/pkg~dev.json' => Http::response(fakeMetadataResponse('vendor/pkg', [
+            ['name' => 'vendor/pkg', 'version' => 'dev-main', 'version_normalized' => 'dev-main', 'dist' => ['reference' => 'ref-dev']],
+        ])),
+    ]);
+
+    $versions = RegistryClientFactory::make($this->mirror)->getPackageVersions('vendor/pkg');
+
+    expect(array_map('strval', array_keys($versions)))->toEqualCanonicalizing(['42', '41', '40', 'dev-main']);
+
+    foreach ($versions as $version => $composerJson) {
+        expect($composerJson['version'])->toBe((string) $version);
+    }
+});
+
 it('ignores a missing dev metadata file', function () {
     Http::fake([
         'registry.example.com/packages.json' => Http::response([
