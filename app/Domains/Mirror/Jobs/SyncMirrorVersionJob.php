@@ -115,7 +115,6 @@ class SyncMirrorVersionJob implements ShouldQueue
                 $this->mirror,
                 $packageVersion,
                 $package,
-                $organizationSlug,
             );
 
             if (! $dist) {

@@ -39,7 +39,6 @@ it('rejects a private dist URL without making a request or storing an archive', 
         $mirror,
         $version,
         $package,
-        $organization->slug,
     ))->toThrow(MirrorDistDownloadException::class, 'unsafe URL');
 
     Http::assertNothingSent();

@@ -7,11 +7,43 @@ use Spatie\LaravelData\Data;
 
 class DistArchiveData extends Data
 {
+    /**
+     * Directory for archives of mirrored packages, which are stored once by
+     * content and shared between organizations. Organization slugs cannot
+     * start with an underscore, so it never collides with one.
+     */
+    public const SHARED_DIRECTORY = '_shared';
+
+    /**
+     * @param  string|null  $upstreamUrl  Set when downloaded without credentials, so other organizations may reuse the file
+     */
     public function __construct(
         public string $path,
         public string $shasum,
         public int $size,
+        public ?string $upstreamUrl = null,
     ) {}
+
+    /**
+     * Storage path for a mirrored archive, addressed by the SHA-256 of its
+     * contents. An organization only points at it after downloading the same
+     * bytes itself, or after finding them under the same anonymous URL.
+     *
+     * @throws InvalidArgumentException
+     */
+    public static function sharedPathFor(string $sha256): string
+    {
+        if (preg_match('/^[a-f0-9]{64}$/', $sha256) !== 1) {
+            throw new InvalidArgumentException('Refusing an unsafe shared dist archive path.');
+        }
+
+        return self::SHARED_DIRECTORY.'/'.substr($sha256, 0, 2)."/{$sha256}.zip";
+    }
+
+    public static function isSharedPath(string $path): bool
+    {
+        return str_starts_with($path, self::SHARED_DIRECTORY.'/');
+    }
 
     /**
      * Storage path for an archive. Deterministic on purpose: downloads resolve
