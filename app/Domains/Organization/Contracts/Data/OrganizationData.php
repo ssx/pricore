@@ -2,6 +2,7 @@
 
 namespace App\Domains\Organization\Contracts\Data;
 
+use App\Domains\Security\Contracts\Enums\SecurityNotificationChannel;
 use App\Models\Organization;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
@@ -20,6 +21,8 @@ class OrganizationData extends Data
         public ?bool $trialExpired = null,
         public bool $securityAuditsEnabled = true,
         public bool $securityNotificationsEnabled = true,
+        public ?SecurityNotificationChannel $securityNotificationChannel = null,
+        public bool $securitySlackWebhookConfigured = false,
     ) {}
 
     public static function fromModel(Organization $organization): self
@@ -32,6 +35,8 @@ class OrganizationData extends Data
             composerRepositoryUrl: url("/{$organization->slug}"),
             securityAuditsEnabled: $organization->security_audits_enabled,
             securityNotificationsEnabled: $organization->security_notifications_enabled,
+            securityNotificationChannel: $organization->security_notification_channel,
+            securitySlackWebhookConfigured: $organization->security_slack_webhook_url !== null,
         );
     }
 }

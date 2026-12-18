@@ -13,6 +13,7 @@ use Illuminate\Bus\Batchable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 
 class ScanPackageVersionsJob implements ShouldQueue
 {
@@ -105,6 +106,16 @@ class ScanPackageVersionsJob implements ShouldQueue
             ],
             topAdvisoryTitles: $topTitles,
         );
+
+        $channel = $organization->securityNotificationChannel();
+
+        if ($channel->sendsSlack()) {
+            Notification::route('slack', $organization->security_slack_webhook_url)->notify($notification);
+        }
+
+        if (! $channel->sendsMail()) {
+            return;
+        }
 
         // Notify org admins (owner + admin roles)
         $admins = $organization->members()

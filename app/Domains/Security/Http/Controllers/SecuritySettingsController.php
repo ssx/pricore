@@ -3,11 +3,13 @@
 namespace App\Domains\Security\Http\Controllers;
 
 use App\Domains\Organization\Contracts\Data\OrganizationData;
+use App\Domains\Security\Contracts\Enums\SecurityNotificationChannel;
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -31,6 +33,8 @@ class SecuritySettingsController extends Controller
         $validated = $request->validate([
             'security_audits_enabled' => ['required', 'boolean'],
             'security_notifications_enabled' => ['required', 'boolean'],
+            'security_notification_channel' => ['sometimes', 'nullable', Rule::enum(SecurityNotificationChannel::class)],
+            'security_slack_webhook_url' => ['sometimes', 'nullable', 'url:https', 'starts_with:https://hooks.slack.com/', 'max:500'],
         ]);
 
         $organization->update($validated);

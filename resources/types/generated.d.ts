@@ -147,6 +147,8 @@ onTrial: boolean | null,
 trialExpired: boolean | null,
 securityAuditsEnabled: boolean,
 securityNotificationsEnabled: boolean,
+securityNotificationChannel: App.Domains.Security.Contracts.Enums.SecurityNotificationChannel | null,
+securitySlackWebhookConfigured: boolean,
 };
 export type OrganizationInvitationData = {
 uuid: string,
@@ -548,6 +550,7 @@ lowCount: number,
 namespace Enums {
 export type AdvisoryMatchType = 'direct' | 'dependency';
 export type AdvisorySeverity = 'critical' | 'high' | 'medium' | 'low' | 'unknown';
+export type SecurityNotificationChannel = 'mail' | 'slack' | 'both';
 }
 }
 }

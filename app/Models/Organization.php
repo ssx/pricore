@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Domains\Security\Contracts\Enums\SecurityNotificationChannel;
 use App\Models\Concerns\HasUuids;
 use App\Models\Pivots\OrganizationUserPivot;
 use Database\Factories\OrganizationFactory;
@@ -23,6 +24,8 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $trial_ends_at
  * @property bool $security_audits_enabled
  * @property bool $security_notifications_enabled
+ * @property SecurityNotificationChannel|null $security_notification_channel
+ * @property string|null $security_slack_webhook_url
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
@@ -84,7 +87,25 @@ class Organization extends Model
             'trial_ends_at' => 'datetime',
             'security_audits_enabled' => 'boolean',
             'security_notifications_enabled' => 'boolean',
+            'security_notification_channel' => SecurityNotificationChannel::class,
+            'security_slack_webhook_url' => 'encrypted',
         ];
+    }
+
+    /**
+     * An explicit choice wins. Otherwise Slack becomes the default as soon as
+     * a webhook is configured, falling back to email until then.
+     */
+    public function securityNotificationChannel(): SecurityNotificationChannel
+    {
+        $channel = $this->security_notification_channel
+            ?? ($this->security_slack_webhook_url ? SecurityNotificationChannel::Slack : SecurityNotificationChannel::Mail);
+
+        if ($channel->sendsSlack() && ! $this->security_slack_webhook_url) {
+            return SecurityNotificationChannel::Mail;
+        }
+
+        return $channel;
     }
 
     public function isTrialing(): bool
