@@ -7,6 +7,8 @@ use App\Domains\Mirror\Exceptions\MirrorPackageNotFoundException;
 use App\Domains\Mirror\Exceptions\MirrorSyncException;
 use App\Domains\Mirror\Services\Http\SecureMirrorHttpClient;
 use Composer\MetadataMinifier\MetadataMinifier;
+use GuzzleHttp\Psr7\Uri;
+use GuzzleHttp\Psr7\UriResolver;
 use Illuminate\Support\Str;
 
 class V2RegistryClient implements RegistryClientInterface
@@ -110,7 +112,9 @@ class V2RegistryClient implements RegistryClientInterface
 
     /**
      * Build the metadata URL for a package by resolving the metadata-url
-     * template against the registry base URL.
+     * template against the registry base URL, as Composer does: a path that
+     * starts with "/" is relative to the host, not to the base URL's path
+     * (Private Packagist serves "/<subrepo>/p2/%package%.json").
      */
     protected function metadataUrl(string $packageName): string
     {
@@ -120,6 +124,6 @@ class V2RegistryClient implements RegistryClientInterface
             return $path;
         }
 
-        return Str::finish($this->baseUrl, '/').ltrim($path, '/');
+        return (string) UriResolver::resolve(new Uri(Str::finish($this->baseUrl, '/')), new Uri($path));
     }
 }

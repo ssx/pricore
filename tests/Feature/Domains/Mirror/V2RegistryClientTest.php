@@ -303,3 +303,43 @@ it('fetches the root packages.json again when a refresh is asked for', function 
     expect(array_keys($versions))->toBe(['2.0.0']);
     Http::assertSentCount(2);
 });
+
+it('resolves a metadata-url starting with a slash against the host, as Composer does', function () {
+    // Private Packagist subrepositories serve "/<subrepo>/p2/%package%.json".
+    $this->mirror->update(['url' => 'https://registry.example.com/subrepo/']);
+
+    Http::fake([
+        'registry.example.com/subrepo/packages.json' => Http::response([
+            'metadata-url' => '/subrepo/p2/%package%.json',
+            'available-packages' => ['vendor/pkg'],
+        ]),
+        'registry.example.com/subrepo/p2/vendor/pkg.json' => Http::response(fakeMetadataResponse('vendor/pkg', [
+            ['name' => 'vendor/pkg', 'version' => '1.0.0', 'version_normalized' => '1.0.0.0'],
+        ])),
+        'registry.example.com/subrepo/p2/vendor/pkg~dev.json' => Http::response([], 404),
+    ]);
+
+    $versions = RegistryClientFactory::make($this->mirror)->getPackageVersions('vendor/pkg');
+
+    expect(array_keys($versions))->toBe(['1.0.0']);
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), '/subrepo/subrepo/'));
+});
+
+it('resolves a metadata-url without a leading slash against the base URL path', function () {
+    $this->mirror->update(['url' => 'https://registry.example.com/subrepo']);
+
+    Http::fake([
+        'registry.example.com/subrepo/packages.json' => Http::response([
+            'metadata-url' => 'p2/%package%.json',
+            'available-packages' => ['vendor/pkg'],
+        ]),
+        'registry.example.com/subrepo/p2/vendor/pkg.json' => Http::response(fakeMetadataResponse('vendor/pkg', [
+            ['name' => 'vendor/pkg', 'version' => '1.0.0', 'version_normalized' => '1.0.0.0'],
+        ])),
+        'registry.example.com/subrepo/p2/vendor/pkg~dev.json' => Http::response([], 404),
+    ]);
+
+    $versions = RegistryClientFactory::make($this->mirror)->getPackageVersions('vendor/pkg');
+
+    expect(array_keys($versions))->toBe(['1.0.0']);
+});
