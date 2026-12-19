@@ -30,6 +30,11 @@ Route::prefix('{organization:slug}')
             ->name('composer.dist.download')
             ->where(['vendor' => '[a-z0-9_.-]+', 'package' => '[a-z0-9_.-]+', 'version' => '[a-zA-Z0-9_./-]+', 'reference' => '[a-f0-9]+']);
 
+        // Mirrored tar archives, served as the upstream registry provided them
+        Route::get('dists/{vendor}/{package}/{version}/{reference}.tar', [DistController::class, 'download'])
+            ->name('composer.dist.download.tar')
+            ->where(['vendor' => '[a-z0-9_.-]+', 'package' => '[a-z0-9_.-]+', 'version' => '[a-zA-Z0-9_./-]+', 'reference' => '[a-f0-9]+']);
+
         // Download notification endpoint
         Route::post('notify-batch', NotifyBatchController::class)
             ->name('composer.notify-batch');
