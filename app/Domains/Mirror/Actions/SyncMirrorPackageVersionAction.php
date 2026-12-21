@@ -25,7 +25,7 @@ class SyncMirrorPackageVersionAction
         array $composerJson,
     ): SyncVersionResult {
         $normalizedVersion = $this->normalizeVersion($version);
-        $sourceReference = $this->extractReference($composerJson, $version);
+        $sourceReference = $this->referenceFor($composerJson, $version);
 
         $existingVersion = PackageVersion::query()
             ->where('package_uuid', $package->uuid)
@@ -82,13 +82,14 @@ class SyncMirrorPackageVersionAction
     }
 
     /**
-     * Extract a reference identifier for this version. Some registries send an
-     * empty reference (Wyomind), which identifies nothing, so it is derived
-     * like a missing one.
+     * The reference a version is stored under. Some registries send an empty
+     * reference (Wyomind), which identifies nothing, so it is derived like a
+     * missing one. The mirror sync compares against this to skip unchanged
+     * versions, so it must be the only place the reference is worked out.
      *
      * @param  array<string, mixed>  $composerJson
      */
-    protected function extractReference(array $composerJson, string $version): string
+    public function referenceFor(array $composerJson, string $version): string
     {
         if ((string) ($composerJson['dist']['reference'] ?? '') !== '') {
             return (string) $composerJson['dist']['reference'];
