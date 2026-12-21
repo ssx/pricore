@@ -164,3 +164,27 @@ it('normalizes the version string', function () {
         'normalized_version' => '1.2.3.0',
     ]);
 });
+
+it('derives a reference when the registry sends an empty one', function () {
+    // Wyomind's registry lists every dist with "reference": "". Taken as is,
+    // the version has no reference and Pricore cannot serve its archive.
+    $composerJson = [
+        'name' => $this->package->name,
+        'version' => '7.3.3',
+        'dist' => [
+            'url' => 'https://example.com/dist/7.3.3.zip',
+            'type' => 'zip',
+            'reference' => '',
+        ],
+        'source' => ['type' => 'git', 'url' => 'https://example.com/repo.git', 'reference' => ''],
+    ];
+
+    $this->syncMirrorPackageVersionAction->handle($this->package, '7.3.3', $composerJson);
+
+    $version = PackageVersion::query()
+        ->where('package_uuid', $this->package->uuid)
+        ->where('version', '7.3.3')
+        ->firstOrFail();
+
+    expect($version->source_reference)->toBe(hash('sha256', '7.3.3'.json_encode($composerJson)));
+});
