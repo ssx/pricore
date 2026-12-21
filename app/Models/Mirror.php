@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property string $name
  * @property string $url
  * @property MirrorSyncMode $sync_mode
+ * @property int $priority
  * @property MirrorAuthType $auth_type
  * @property array<string, mixed>|null $auth_credentials
  * @property bool $mirror_dist
@@ -49,9 +50,14 @@ class Mirror extends Model
 
     protected $guarded = ['uuid'];
 
+    protected $attributes = [
+        'priority' => 0,
+    ];
+
     protected $casts = [
         'auth_type' => MirrorAuthType::class,
         'sync_mode' => MirrorSyncMode::class,
+        'priority' => 'integer',
         'auth_credentials' => 'encrypted:array',
         'mirror_dist' => 'boolean',
         'lazy_dist' => 'boolean',

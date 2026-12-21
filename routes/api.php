@@ -107,6 +107,8 @@ Route::middleware(['api.token', 'throttle:api'])->group(function () {
                 ->middleware('scope:write:mirrors')->name('mirrors.store');
             Route::get('mirrors/{mirror:uuid}', [MirrorController::class, 'show'])
                 ->middleware('scope:read:mirrors')->name('mirrors.show');
+            Route::patch('mirrors/{mirror:uuid}', [MirrorController::class, 'update'])
+                ->middleware('scope:write:mirrors')->name('mirrors.update');
             Route::post('mirrors/{mirror:uuid}/sync', [MirrorController::class, 'sync'])
                 ->middleware('scope:write:mirrors')->name('mirrors.sync');
             Route::delete('mirrors/{mirror:uuid}', [MirrorController::class, 'destroy'])

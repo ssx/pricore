@@ -512,3 +512,88 @@ it('can create an on-demand mirror', function () {
 
     expect(Mirror::query()->where('name', 'Packagist')->sole()->sync_mode)->toBe(MirrorSyncMode::OnDemand);
 });
+
+it('asks on-demand mirrors with a lower priority first', function () {
+    $this->mirror->update(['priority' => 10]);
+
+    $preferred = Mirror::factory()->onDemand()->create([
+        'organization_uuid' => $this->organization->uuid,
+        'url' => 'https://preferred.example.com',
+        'priority' => 0,
+    ]);
+
+    $this->upstream->overrides['https://preferred.example.com/packages.json'] = fn () => Http::response(['metadata-url' => '/p2/%package%.json']);
+    $this->upstream->overrides['https://preferred.example.com/p2/vendor/pkg.json'] = fn () => Http::response([
+        'minified' => 'composer/2.0',
+        'packages' => ['vendor/pkg' => MetadataMinifier::minify([
+            ['name' => 'vendor/pkg', 'version' => '3.0.0', 'version_normalized' => '3.0.0.0'],
+        ])],
+    ]);
+
+    $this->withHeaders($this->composerHeaders)
+        ->getJson('/acme/p2/vendor/pkg.json')
+        ->assertOk();
+
+    expect(Package::query()->where('name', 'vendor/pkg')->sole()->mirror_uuid)->toBe($preferred->uuid);
+});
+
+it('asks on-demand mirrors of equal priority in the order they were added', function () {
+    Mirror::factory()->onDemand()->create([
+        'organization_uuid' => $this->organization->uuid,
+        'url' => 'https://later.example.com',
+        'created_at' => now()->addMinute(),
+    ]);
+
+    $this->withHeaders($this->composerHeaders)
+        ->getJson('/acme/p2/vendor/pkg.json')
+        ->assertOk();
+
+    expect(Package::query()->where('name', 'vendor/pkg')->sole()->mirror_uuid)->toBe($this->mirror->uuid);
+});
+
+it('can set the priority of a new mirror', function () {
+    Queue::fake([SyncMirrorJob::class]);
+
+    $user = User::factory()->create();
+    $organization = Organization::factory()->create(['owner_uuid' => $user->uuid]);
+    $organization->members()->attach($user->uuid, ['role' => 'owner', 'uuid' => (string) Str::uuid()]);
+
+    actingAs($user)
+        ->post(route('organizations.settings.mirrors.store', $organization->slug), [
+            'name' => 'Packagist',
+            'url' => 'https://repo.packagist.org',
+            'sync_mode' => 'on_demand',
+            'auth_type' => 'none',
+            'priority' => 20,
+        ])
+        ->assertRedirect(route('organizations.settings.mirrors.index', $organization->slug));
+
+    expect(Mirror::query()->where('name', 'Packagist')->sole()->priority)->toBe(20);
+});
+
+it('can change the priority of a mirror', function () {
+    $user = User::factory()->create();
+    $this->organization->update(['owner_uuid' => $user->uuid]);
+    $this->organization->members()->attach($user->uuid, ['role' => 'owner', 'uuid' => (string) Str::uuid()]);
+
+    actingAs($user)
+        ->patch(route('organizations.settings.mirrors.update', [$this->organization->slug, $this->mirror->uuid]), [
+            'priority' => 5,
+        ])
+        ->assertRedirect(route('organizations.settings.mirrors.show', [$this->organization->slug, $this->mirror->uuid]));
+
+    expect($this->mirror->refresh()->priority)->toBe(5);
+});
+
+it('cannot change the priority of a mirror as a member', function () {
+    $user = User::factory()->create();
+    $this->organization->members()->attach($user->uuid, ['role' => 'member', 'uuid' => (string) Str::uuid()]);
+
+    actingAs($user)
+        ->patch(route('organizations.settings.mirrors.update', [$this->organization->slug, $this->mirror->uuid]), [
+            'priority' => 5,
+        ])
+        ->assertForbidden();
+
+    expect($this->mirror->refresh()->priority)->toBe(0);
+});

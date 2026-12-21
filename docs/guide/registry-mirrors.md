@@ -32,6 +32,7 @@ Add a mirror with **Registry URL** `https://repo.packagist.org` and **Packages**
 
 - Once an organization has an on-demand mirror, its `packages.json` no longer lists its packages, so Composer asks Pricore for every dependency.
 - A package Pricore doesn't have yet is imported from the mirror on the first request. Names the mirror doesn't have either are remembered for 10 minutes.
+- With several on-demand mirrors, such as Packagist next to a vendor registry, they are asked lowest **Priority** first, and mirrors with the same priority in the order they were added. The first mirror that has a package keeps it. Set the priority when adding the mirror or on its page, so a registry that publishes a package under the same name as Packagist doesn't take it over.
 - A package is checked against upstream in the background when it is requested again after 5 minutes, and with every mirror sync.
 - With **Mirror dist archives** on, an archive is downloaded on its first install and served from Pricore after that.
 

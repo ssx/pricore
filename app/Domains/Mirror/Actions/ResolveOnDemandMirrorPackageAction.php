@@ -28,7 +28,8 @@ class ResolveOnDemandMirrorPackageAction
 
     /**
      * Import a package Composer asked for from the organization's on-demand
-     * mirrors, in the order they were added. Names no mirror has are
+     * mirrors, lowest priority number first and then in the order they were
+     * added. The first mirror that has the name keeps it. Names no mirror has are
      * remembered for a while, since Composer asks for every dependency.
      *
      * Within a web request, a package with many versions is handed to a
@@ -46,6 +47,7 @@ class ResolveOnDemandMirrorPackageAction
 
         $mirrors = $organization->mirrors()
             ->where('sync_mode', MirrorSyncMode::OnDemand)
+            ->orderBy('priority')
             ->oldest()
             ->get();
 

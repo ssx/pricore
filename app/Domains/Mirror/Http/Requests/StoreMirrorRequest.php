@@ -29,6 +29,7 @@ class StoreMirrorRequest extends FormRequest
                 Rule::enum(MirrorSyncMode::class)
                     ->when(! MirrorSyncMode::onDemandEnabled(), fn ($rule) => $rule->except(MirrorSyncMode::OnDemand)),
             ],
+            'priority' => ['sometimes', 'integer', 'min:0', 'max:65535'],
             'auth_type' => ['required', Rule::enum(MirrorAuthType::class)],
             'username' => ['required_if:auth_type,basic', 'nullable', 'string', 'max:255'],
             'password' => ['required_if:auth_type,basic', 'nullable', 'string', 'max:1024'],

@@ -8,6 +8,7 @@ use App\Domains\Mirror\Contracts\Data\MirrorData;
 use App\Domains\Mirror\Contracts\Data\MirrorSyncLogData;
 use App\Domains\Mirror\Contracts\Enums\MirrorSyncMode;
 use App\Domains\Mirror\Http\Requests\StoreMirrorRequest;
+use App\Domains\Mirror\Http\Requests\UpdateMirrorRequest;
 use App\Domains\Mirror\Jobs\SyncMirrorJob;
 use App\Domains\Organization\Contracts\Data\OrganizationData;
 use App\Domains\Package\Contracts\Data\PackageData;
@@ -79,6 +80,7 @@ class MirrorController
             'name' => $request->validated('name'),
             'url' => $request->validated('url'),
             'sync_mode' => $request->validated('sync_mode', MirrorSyncMode::Full->value),
+            'priority' => $request->validated('priority', 0),
             'auth_type' => $request->validated('auth_type'),
             'auth_credentials' => $request->authCredentials(),
             'mirror_dist' => $request->validated('mirror_dist', true),
@@ -99,6 +101,17 @@ class MirrorController
         return redirect()
             ->route('organizations.settings.mirrors.index', $organization)
             ->with('status', 'Registry mirror added. Sync has started.');
+    }
+
+    public function update(UpdateMirrorRequest $request, Organization $organization, Mirror $mirror): RedirectResponse
+    {
+        $this->authorize('viewSettings', $organization);
+
+        $mirror->update(['priority' => $request->validated('priority')]);
+
+        return redirect()
+            ->route('organizations.settings.mirrors.show', [$organization, $mirror])
+            ->with('status', 'Mirror priority updated.');
     }
 
     public function destroy(Request $request, Organization $organization, Mirror $mirror): RedirectResponse

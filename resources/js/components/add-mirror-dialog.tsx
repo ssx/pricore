@@ -445,6 +445,27 @@ function CustomRegistryStep({
                             </div>
                         )}
 
+                        {syncMode === 'on_demand' && (
+                            <div className="grid space-y-2">
+                                <Label htmlFor="priority">Priority</Label>
+                                <Input
+                                    id="priority"
+                                    name="priority"
+                                    type="number"
+                                    min={0}
+                                    max={65535}
+                                    defaultValue={0}
+                                />
+                                <p className="text-muted-foreground">
+                                    On-demand mirrors are asked for a package
+                                    lowest number first. Mirrors with the same
+                                    number are asked in the order they were
+                                    added.
+                                </p>
+                                <FieldError message={errors.priority} />
+                            </div>
+                        )}
+
                         <div className="grid space-y-2">
                             <Label htmlFor="auth_type">Authentication</Label>
                             <Select
