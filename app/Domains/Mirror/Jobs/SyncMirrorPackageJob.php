@@ -3,6 +3,7 @@
 namespace App\Domains\Mirror\Jobs;
 
 use App\Domains\Mirror\Actions\RemoveStaleMirrorVersionsAction;
+use App\Domains\Mirror\Actions\SyncMirrorPackageVersionAction;
 use App\Domains\Mirror\Actions\UpdateMirrorPackageDescriptionAction;
 use App\Domains\Mirror\Exceptions\MirrorSyncException;
 use App\Domains\Mirror\Services\RegistryClient\RegistryClientFactory;
@@ -45,6 +46,7 @@ class SyncMirrorPackageJob implements ShouldQueue
     public function handle(
         RemoveStaleMirrorVersionsAction $removeStaleMirrorVersionsAction,
         UpdateMirrorPackageDescriptionAction $updateMirrorPackageDescriptionAction,
+        SyncMirrorPackageVersionAction $syncMirrorPackageVersionAction,
     ): void {
         if ($this->batch()?->cancelled()) {
             return;
@@ -92,7 +94,7 @@ class SyncMirrorPackageJob implements ShouldQueue
             $version = (string) $version;
             $existing = $existingVersions[$version] ?? null;
 
-            if ($existing && $existing['reference'] === $this->extractReference($composerJson) && (! $mirrorDist || $existing['has_dist'])) {
+            if ($existing && $existing['reference'] === $syncMirrorPackageVersionAction->referenceFor($composerJson, $version) && (! $mirrorDist || $existing['has_dist'])) {
                 $skippedCount++;
 
                 continue;
@@ -182,23 +184,5 @@ class SyncMirrorPackageJob implements ShouldQueue
                 'has_dist' => $v->dist_path !== null,
             ])
             ->all();
-    }
-
-    /**
-     * Extract a reference from upstream composer.json metadata.
-     *
-     * @param  array<string, mixed>  $composerJson
-     */
-    protected function extractReference(array $composerJson): string
-    {
-        if (isset($composerJson['dist']['reference'])) {
-            return (string) $composerJson['dist']['reference'];
-        }
-
-        if (isset($composerJson['source']['reference'])) {
-            return (string) $composerJson['source']['reference'];
-        }
-
-        return hash('sha256', (string) json_encode($composerJson));
     }
 }

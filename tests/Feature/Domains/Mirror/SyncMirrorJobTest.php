@@ -669,3 +669,58 @@ it('syncs again when the previous sync batch has run for over a day', function (
 
     expect(MirrorSyncLog::where('mirror_uuid', $this->mirror->uuid)->count())->toBe(2);
 });
+
+it('skips versions without an upstream reference whose derived reference is unchanged', function () {
+    $this->mirror->update(['mirror_dist' => false]);
+
+    $package = Package::factory()->withoutRepository()->create([
+        'organization_uuid' => $this->organization->uuid,
+        'mirror_uuid' => $this->mirror->uuid,
+        'name' => 'vendor/pkg',
+    ]);
+
+    $composerJson = ['name' => 'vendor/pkg', 'version' => '1.0.0', 'dist' => ['url' => 'https://satis.example.com/1.0.0.zip', 'type' => 'zip']];
+
+    PackageVersion::factory()->create([
+        'package_uuid' => $package->uuid,
+        'version' => '1.0.0',
+        'source_reference' => hash('sha256', '1.0.0'.json_encode($composerJson)),
+    ]);
+
+    Http::fake([
+        'satis.example.com/packages.json' => Http::response(['packages' => ['vendor/pkg' => ['1.0.0' => $composerJson]]]),
+    ]);
+
+    SyncMirrorJob::dispatchSync($this->mirror);
+
+    $syncLog = MirrorSyncLog::where('mirror_uuid', $this->mirror->uuid)->latest()->first();
+    expect($syncLog->details['versions_skipped_unchanged'])->toBe(1)
+        ->and($syncLog->details['total_jobs'])->toBe(1);
+});
+
+it('syncs again a version stored with the empty reference its registry sends', function () {
+    $this->mirror->update(['mirror_dist' => false]);
+
+    $package = Package::factory()->withoutRepository()->create([
+        'organization_uuid' => $this->organization->uuid,
+        'mirror_uuid' => $this->mirror->uuid,
+        'name' => 'vendor/pkg',
+    ]);
+
+    $composerJson = ['name' => 'vendor/pkg', 'version' => '1.0.0', 'dist' => ['url' => 'https://satis.example.com/1.0.0.zip', 'type' => 'zip', 'reference' => '']];
+
+    PackageVersion::factory()->create([
+        'package_uuid' => $package->uuid,
+        'version' => '1.0.0',
+        'source_reference' => '',
+    ]);
+
+    Http::fake([
+        'satis.example.com/packages.json' => Http::response(['packages' => ['vendor/pkg' => ['1.0.0' => $composerJson]]]),
+    ]);
+
+    SyncMirrorJob::dispatchSync($this->mirror);
+
+    expect(PackageVersion::query()->where('package_uuid', $package->uuid)->sole()->source_reference)
+        ->toBe(hash('sha256', '1.0.0'.json_encode($composerJson)));
+});
