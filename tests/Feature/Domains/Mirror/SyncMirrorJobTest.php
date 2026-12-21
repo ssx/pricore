@@ -13,9 +13,11 @@ use App\Models\Organization;
 use App\Models\Package;
 use App\Models\PackageVersion;
 use Composer\MetadataMinifier\MetadataMinifier;
+use Illuminate\Bus\BatchRepository;
 use Illuminate\Bus\PendingBatch;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 beforeEach(function () {
@@ -610,4 +612,60 @@ it('updates the description of an existing mirrored package', function () {
     SyncMirrorJob::dispatchSync($this->mirror);
 
     expect($package->refresh()->description)->toBe('Fresh');
+});
+
+/**
+ * A sync log whose batch still has jobs waiting, as a sync in progress leaves it.
+ */
+function startUnfinishedMirrorSync(Mirror $mirror): MirrorSyncLog
+{
+    $batchRepository = app(BatchRepository::class);
+    $batch = $batchRepository->store(Bus::batch([])->name("sync-mirror:{$mirror->uuid}"));
+    $batchRepository->incrementTotalJobs($batch->id, 5);
+
+    $syncLog = app(CreateMirrorSyncLogAction::class)->handle($mirror);
+    $syncLog->update(['batch_id' => $batch->id]);
+
+    return $syncLog;
+}
+
+it('skips a sync while the previous sync batch is still running', function () {
+    Http::fake();
+
+    startUnfinishedMirrorSync($this->mirror);
+
+    SyncMirrorJob::dispatchSync($this->mirror);
+
+    Http::assertNothingSent();
+    expect(MirrorSyncLog::where('mirror_uuid', $this->mirror->uuid)->count())->toBe(1);
+});
+
+it('syncs again once the previous sync batch is cancelled', function () {
+    Bus::fake(SyncMirrorPackageJob::class);
+
+    Http::fake([
+        'satis.example.com/packages.json' => Http::response(['packages' => ['vendor/pkg' => ['1.0.0' => ['name' => 'vendor/pkg', 'version' => '1.0.0']]]]),
+    ]);
+
+    $syncLog = startUnfinishedMirrorSync($this->mirror);
+    app(BatchRepository::class)->cancel($syncLog->batch_id);
+
+    SyncMirrorJob::dispatchSync($this->mirror);
+
+    expect(MirrorSyncLog::where('mirror_uuid', $this->mirror->uuid)->count())->toBe(2);
+});
+
+it('syncs again when the previous sync batch has run for over a day', function () {
+    Bus::fake(SyncMirrorPackageJob::class);
+
+    Http::fake([
+        'satis.example.com/packages.json' => Http::response(['packages' => ['vendor/pkg' => ['1.0.0' => ['name' => 'vendor/pkg', 'version' => '1.0.0']]]]),
+    ]);
+
+    $syncLog = startUnfinishedMirrorSync($this->mirror);
+    DB::table('job_batches')->where('id', $syncLog->batch_id)->update(['created_at' => now()->subDays(2)->getTimestamp()]);
+
+    SyncMirrorJob::dispatchSync($this->mirror);
+
+    expect(MirrorSyncLog::where('mirror_uuid', $this->mirror->uuid)->count())->toBe(2);
 });

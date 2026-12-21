@@ -13,6 +13,7 @@ use App\Domains\Repository\Contracts\Enums\SyncStatus;
 use App\Models\Mirror;
 use App\Models\MirrorSyncLog;
 use Illuminate\Bus\Batch;
+use Illuminate\Bus\BatchRepository;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -45,6 +46,14 @@ class SyncMirrorJob implements ShouldBeUnique, ShouldQueue
         CreateMirrorSyncLogAction $createMirrorSyncLogAction,
         RemoveVanishedMirrorPackagesAction $removeVanishedMirrorPackagesAction,
     ): void {
+        if ($this->previousSyncIsRunning()) {
+            Log::info('Mirror sync skipped while the previous sync is running', [
+                'mirror' => $this->mirror->name,
+            ]);
+
+            return;
+        }
+
         $syncLog = $createMirrorSyncLogAction->handle($this->mirror);
 
         event(new MirrorSyncStatusUpdated(
@@ -135,6 +144,34 @@ class SyncMirrorJob implements ShouldBeUnique, ShouldQueue
 
             throw $e;
         }
+    }
+
+    /**
+     * The unique lock only covers this job, which returns as soon as it has
+     * dispatched the package batch. A large registry's batch outlasts the
+     * schedule, so without this check every run stacked another batch on the
+     * queue. A batch older than a day is treated as lost (a cleared queue
+     * never finishes it), so the mirror cannot stay blocked forever.
+     */
+    protected function previousSyncIsRunning(): bool
+    {
+        $batchIds = MirrorSyncLog::query()
+            ->where('mirror_uuid', $this->mirror->uuid)
+            ->where('status', SyncStatus::Pending)
+            ->whereNotNull('batch_id')
+            ->pluck('batch_id');
+
+        $batchRepository = app(BatchRepository::class);
+
+        foreach ($batchIds as $batchId) {
+            $batch = $batchRepository->find($batchId);
+
+            if ($batch && ! $batch->finished() && ! $batch->cancelled() && $batch->createdAt->isAfter(now()->subDay())) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
