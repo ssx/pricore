@@ -93,12 +93,24 @@ class V2RegistryClient implements RegistryClientInterface
 
         $versions = [];
 
-        foreach ($data['packages'] as $minifiedVersions) {
-            if (! is_array($minifiedVersions)) {
+        // Only a minified list carries just the changes from the version before
+        // it. Satis and others list every version in full, and expanding those
+        // would copy a field a version dropped from its neighbour, as Composer
+        // itself only expands when the response says it is minified.
+        $minified = ($data['minified'] ?? null) === 'composer/2.0';
+
+        foreach ($data['packages'] as $packageVersions) {
+            if (! is_array($packageVersions)) {
                 continue;
             }
 
-            foreach (MetadataMinifier::expand(array_values($minifiedVersions)) as $composerJson) {
+            $packageVersions = array_values($packageVersions);
+
+            foreach ($minified ? MetadataMinifier::expand($packageVersions) : $packageVersions as $composerJson) {
+                if (! is_array($composerJson)) {
+                    continue;
+                }
+
                 $version = (string) ($composerJson['version'] ?? '');
 
                 if ($version === '') {

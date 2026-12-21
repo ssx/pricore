@@ -370,3 +370,30 @@ it('resolves a metadata-url without a leading slash against the base URL path', 
 
     expect(array_keys($versions))->toBe(['1.0.0']);
 });
+
+it('reads metadata that is not minified as complete versions', function () {
+    // Satis and other registries serve every version in full. Expanding that
+    // as a minified list would copy fields a version dropped from the one
+    // listed before it.
+    Http::fake([
+        'registry.example.com/packages.json' => Http::response([
+            'metadata-url' => '/p2/%package%.json',
+            'available-packages' => ['vendor/pkg'],
+        ]),
+        'registry.example.com/p2/vendor/pkg.json' => Http::response([
+            'packages' => [
+                'vendor/pkg' => [
+                    ['name' => 'vendor/pkg', 'version' => '2.0.0', 'require' => ['php' => '~7.4.0'], 'autoload' => ['files' => ['src/registration.php']]],
+                    ['name' => 'vendor/pkg', 'version' => '1.0.0'],
+                ],
+            ],
+        ]),
+        'registry.example.com/p2/vendor/pkg~dev.json' => Http::response([], 404),
+    ]);
+
+    $versions = RegistryClientFactory::make($this->mirror)->getPackageVersions('vendor/pkg');
+
+    expect($versions['2.0.0']['require'])->toBe(['php' => '~7.4.0'])
+        ->and($versions['1.0.0'])->not->toHaveKey('require')
+        ->and($versions['1.0.0'])->not->toHaveKey('autoload');
+});
