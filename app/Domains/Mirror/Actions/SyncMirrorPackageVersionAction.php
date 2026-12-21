@@ -82,17 +82,19 @@ class SyncMirrorPackageVersionAction
     }
 
     /**
-     * Extract a reference identifier for this version.
+     * Extract a reference identifier for this version. Some registries send an
+     * empty reference (Wyomind), which identifies nothing, so it is derived
+     * like a missing one.
      *
      * @param  array<string, mixed>  $composerJson
      */
     protected function extractReference(array $composerJson, string $version): string
     {
-        if (isset($composerJson['dist']['reference'])) {
+        if ((string) ($composerJson['dist']['reference'] ?? '') !== '') {
             return (string) $composerJson['dist']['reference'];
         }
 
-        if (isset($composerJson['source']['reference'])) {
+        if ((string) ($composerJson['source']['reference'] ?? '') !== '') {
             return (string) $composerJson['source']['reference'];
         }
 
