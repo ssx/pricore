@@ -7,6 +7,7 @@ use App\Domains\Activity\Contracts\Enums\ActivityType;
 use App\Domains\Mirror\Contracts\Data\MirrorData;
 use App\Domains\Mirror\Contracts\Enums\MirrorSyncMode;
 use App\Domains\Mirror\Http\Requests\StoreMirrorRequest;
+use App\Domains\Mirror\Http\Requests\UpdateMirrorRequest;
 use App\Domains\Mirror\Jobs\SyncMirrorJob;
 use App\Domains\Repository\Contracts\Enums\RepositorySyncStatus;
 use App\Models\Mirror;
@@ -45,6 +46,7 @@ class MirrorController extends ApiController
             'name' => $request->validated('name'),
             'url' => $request->validated('url'),
             'sync_mode' => $request->validated('sync_mode', MirrorSyncMode::Full->value),
+            'priority' => $request->validated('priority', 0),
             'auth_type' => $request->validated('auth_type'),
             'auth_credentials' => $request->authCredentials(),
             'mirror_dist' => $request->validated('mirror_dist', true),
@@ -69,6 +71,16 @@ class MirrorController extends ApiController
     {
         $this->authorize('viewSettings', $organization);
         $this->ensureBelongsToOrganization($organization, $mirror);
+
+        return MirrorData::fromModel($mirror->loadCount('packages'));
+    }
+
+    public function update(UpdateMirrorRequest $request, Organization $organization, Mirror $mirror): MirrorData
+    {
+        $this->authorize('viewSettings', $organization);
+        $this->ensureBelongsToOrganization($organization, $mirror);
+
+        $mirror->update(['priority' => $request->validated('priority')]);
 
         return MirrorData::fromModel($mirror->loadCount('packages'));
     }

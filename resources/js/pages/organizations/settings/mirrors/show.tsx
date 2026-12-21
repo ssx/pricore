@@ -1,12 +1,14 @@
 import {
     destroy,
     index,
+    update,
 } from '@/actions/App/Domains/Mirror/Http/Controllers/MirrorController';
 import SyncMirrorController from '@/actions/App/Domains/Mirror/Http/Controllers/SyncMirrorController';
 import { show as showPackage } from '@/actions/App/Domains/Package/Http/Controllers/PackageController';
 import { isPackagistUrl } from '@/components/add-mirror-dialog';
 import { CopyButton } from '@/components/copy-button';
 import HeadingSmall from '@/components/heading-small';
+import InputError from '@/components/input-error';
 import PackageCard from '@/components/package-card';
 import { RelativeTime } from '@/components/relative-time';
 import { Badge } from '@/components/ui/badge';
@@ -28,6 +30,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
 import {
     Tooltip,
     TooltipContent,
@@ -37,7 +40,7 @@ import { useOrganizationChannel } from '@/hooks/use-organization-channel';
 import AppLayout from '@/layouts/app-layout';
 import { createOrganizationBreadcrumb } from '@/lib/breadcrumbs';
 import { cn } from '@/lib/utils';
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Form, Head, Link, router, usePage } from '@inertiajs/react';
 import {
     AlertCircle,
     CheckCircle2,
@@ -209,6 +212,13 @@ export default function MirrorShow({
 
                 {mirror.syncMode === 'on_demand' && (
                     <RouteThroughPricore
+                        organization={organization}
+                        mirror={mirror}
+                    />
+                )}
+
+                {mirror.syncMode === 'on_demand' && (
+                    <MirrorPriority
                         organization={organization}
                         mirror={mirror}
                     />
@@ -518,6 +528,53 @@ function RouteThroughPricore({
                     </li>
                 ))}
             </ol>
+        </section>
+    );
+}
+
+function MirrorPriority({
+    organization,
+    mirror,
+}: {
+    organization: OrganizationData;
+    mirror: MirrorData;
+}) {
+    return (
+        <section className="rounded-lg border bg-card">
+            <div className="space-y-0.5 border-b px-5 py-4">
+                <h3 className="font-medium">Priority</h3>
+                <p className="text-muted-foreground">
+                    On-demand mirrors are asked for a package lowest number
+                    first, and the first mirror that has it keeps it. Mirrors
+                    with the same number are asked in the order they were added.
+                </p>
+            </div>
+            <Form
+                action={update.url([organization.slug, mirror.uuid])}
+                method="patch"
+                options={{ preserveScroll: true }}
+                className="flex items-start gap-2 px-5 py-4"
+            >
+                {({ processing, errors }) => (
+                    <>
+                        <div className="grid gap-1">
+                            <Input
+                                name="priority"
+                                type="number"
+                                min={0}
+                                max={65535}
+                                defaultValue={mirror.priority}
+                                aria-label="Priority"
+                                className="w-32"
+                            />
+                            <InputError message={errors.priority} />
+                        </div>
+                        <Button type="submit" disabled={processing}>
+                            {processing ? 'Saving...' : 'Save'}
+                        </Button>
+                    </>
+                )}
+            </Form>
         </section>
     );
 }
